@@ -112,3 +112,48 @@ export declare const creditPurchaseReceiptTemplate: (opts?: {
     paidOn?: string;
     manageBillingUrl?: string;
 }) => BillingTemplate;
+/**
+ * Sent once when the prepaid credit balance (shared across every Omni product,
+ * 1 credit = $0.01) drops below its low-balance threshold, and again only after
+ * a top-up lifts it back above. At zero or below it says the credits ran out.
+ * Links to buying credits.
+ */
+export declare const creditBalanceLowTemplate: (opts?: {
+    /** Remaining credits (the balance in USD x 100) */
+    balanceCredits?: number;
+    /** Where to buy credits (the account hub's credits view) */
+    buyCreditsUrl?: string;
+    manageBillingUrl?: string;
+}) => BillingTemplate;
+/**
+ * What a plan's included monthly allowance covers: `ai` is included AI usage,
+ * `requests` and `emails` are included API requests and sent emails
+ */
+export type IncludedAllowanceKind = "ai" | "requests" | "emails";
+interface AllowanceAlertOptions {
+    productName?: string;
+    /** Which included allowance this is */
+    allowance: IncludedAllowanceKind;
+    /**
+     * The plan bills usage past the allowance as overage (stopping at a spending
+     * limit, when the account has one) instead of stopping at the allowance
+     */
+    billsOverage?: boolean;
+    /** When the allowance resets, e.g. "December 1, 2026" */
+    resetsOn?: string;
+    /** Where to upgrade the plan or review billing */
+    manageBillingUrl?: string;
+}
+/**
+ * Sent as usage nears a plan's included monthly allowance (AI usage, requests,
+ * or emails), saying what happens when it runs out and how to upgrade.
+ */
+export declare const allowanceWarningTemplate: (opts: AllowanceAlertOptions & {
+    percentUsed?: number;
+}) => BillingTemplate;
+/**
+ * Sent when a plan's included monthly allowance (AI usage, requests, or
+ * emails) is fully used, saying what changed and how to upgrade.
+ */
+export declare const allowanceExhaustedTemplate: (opts: AllowanceAlertOptions) => BillingTemplate;
+export {};

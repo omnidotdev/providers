@@ -397,3 +397,166 @@ export const creditPurchaseReceiptTemplate = (opts?: {
     ),
   };
 };
+
+/** Format a credit count for display, e.g. 1234 -> "1,234 credits" */
+const creditCount = (credits: number): string => {
+  const whole = Math.max(0, Math.floor(credits));
+  return `${whole.toLocaleString("en-US")} ${whole === 1 ? "credit" : "credits"}`;
+};
+
+/**
+ * Sent once when the prepaid credit balance (shared across every Omni product,
+ * 1 credit = $0.01) drops below its low-balance threshold, and again only after
+ * a top-up lifts it back above. At zero or below it says the credits ran out.
+ * Links to buying credits.
+ */
+export const creditBalanceLowTemplate = (opts?: {
+  /** Remaining credits (the balance in USD x 100) */
+  balanceCredits?: number;
+  /** Where to buy credits (the account hub's credits view) */
+  buyCreditsUrl?: string;
+  manageBillingUrl?: string;
+}): BillingTemplate => {
+  const balance = opts?.balanceCredits;
+  const empty = balance != null && balance <= 0;
+
+  if (empty) {
+    return {
+      subject: "You're out of Omni credits",
+      html: layout(
+        "You're out of credits",
+        `<p style="font-size:14px;line-height:24px;text-align:center">
+      Your credit balance has run out, so AI features that use credits are paused
+      across your Omni products. Buy credits to resume them.
+    </p>
+    ${cta(opts?.buyCreditsUrl, "Buy credits")}`,
+        opts?.manageBillingUrl,
+      ),
+    };
+  }
+
+  const remaining =
+    balance != null
+      ? `Your credit balance is down to ${creditCount(balance)}.`
+      : "Your credit balance is running low.";
+  return {
+    subject: "Your Omni credits are running low",
+    html: layout(
+      "Your credits are running low",
+      `<p style="font-size:14px;line-height:24px;text-align:center">
+      ${remaining} Credits pay for AI features across your Omni products, and
+      those features pause when the balance reaches zero. Top up now to keep them
+      running.
+    </p>
+    ${cta(opts?.buyCreditsUrl, "Buy credits")}`,
+      opts?.manageBillingUrl,
+    ),
+  };
+};
+
+/**
+ * What a plan's included monthly allowance covers: `ai` is included AI usage,
+ * `requests` and `emails` are included API requests and sent emails
+ */
+export type IncludedAllowanceKind = "ai" | "requests" | "emails";
+
+const ALLOWANCE_LABELS: Record<IncludedAllowanceKind, string> = {
+  ai: "AI usage",
+  requests: "requests",
+  emails: "emails",
+};
+
+/** What stops when an allowance with no overage runs out */
+const allowancePause = (
+  kind: IncludedAllowanceKind,
+  productName?: string,
+): string => {
+  const inProduct = productName ? ` in ${productName}` : "";
+  switch (kind) {
+    case "ai":
+      return `AI features${inProduct} pause`;
+    case "requests":
+      return `new requests${productName ? ` to ${productName}` : ""} are refused`;
+    case "emails":
+      return `sending${productName ? ` from ${productName}` : ""} pauses`;
+  }
+};
+
+interface AllowanceAlertOptions {
+  productName?: string;
+  /** Which included allowance this is */
+  allowance: IncludedAllowanceKind;
+  /**
+   * The plan bills usage past the allowance as overage (stopping at a spending
+   * limit, when the account has one) instead of stopping at the allowance
+   */
+  billsOverage?: boolean;
+  /** When the allowance resets, e.g. "December 1, 2026" */
+  resetsOn?: string;
+  /** Where to upgrade the plan or review billing */
+  manageBillingUrl?: string;
+}
+
+/** Plain copy for what happens at (or after) the allowance, per plan type */
+const allowanceOutcome = (
+  opts: AllowanceAlertOptions,
+  exhausted: boolean,
+): string => {
+  const resets = opts.resetsOn ? ` on ${opts.resetsOn}` : "";
+  if (opts.billsOverage) {
+    // True with or without a hard limit on the account: overage bills either
+    // way, and only an account with a limit pauses at it
+    return `${exhausted ? "From now on" : "Once it runs out"}, usage past the allowance is billed as overage until it resets${resets}. If you have a spending limit, usage pauses when it is reached. Upgrade your plan for a larger allowance, or manage your spending limit.`;
+  }
+  const pause = allowancePause(opts.allowance, opts.productName);
+  return exhausted
+    ? `${pause.charAt(0).toUpperCase()}${pause.slice(1)} until it resets${resets}. Upgrade your plan for a larger allowance to keep going now.`
+    : `When it runs out, ${pause} until it resets${resets}. Upgrade your plan for a larger allowance to avoid the interruption.`;
+};
+
+/**
+ * Sent as usage nears a plan's included monthly allowance (AI usage, requests,
+ * or emails), saying what happens when it runs out and how to upgrade.
+ */
+export const allowanceWarningTemplate = (
+  opts: AllowanceAlertOptions & { percentUsed?: number },
+): BillingTemplate => {
+  const product = opts.productName ? `${opts.productName} ` : "";
+  const label = ALLOWANCE_LABELS[opts.allowance];
+  const used = opts.percentUsed != null ? `${opts.percentUsed}% of` : "most of";
+  return {
+    subject: `You've used ${used} your included ${product}${label}`,
+    html: layout(
+      `You're close to your included ${label}`,
+      `<p style="font-size:14px;line-height:24px;text-align:center">
+      You've used ${used} the ${label} included in your ${product}plan this
+      period. ${allowanceOutcome(opts, false)}
+    </p>
+    ${cta(opts.manageBillingUrl, opts.billsOverage ? "Review plan" : "Upgrade plan")}`,
+      opts.manageBillingUrl,
+    ),
+  };
+};
+
+/**
+ * Sent when a plan's included monthly allowance (AI usage, requests, or
+ * emails) is fully used, saying what changed and how to upgrade.
+ */
+export const allowanceExhaustedTemplate = (
+  opts: AllowanceAlertOptions,
+): BillingTemplate => {
+  const product = opts.productName ? `${opts.productName} ` : "";
+  const label = ALLOWANCE_LABELS[opts.allowance];
+  return {
+    subject: `You've used all of your included ${product}${label}`,
+    html: layout(
+      `You've used all of your included ${label}`,
+      `<p style="font-size:14px;line-height:24px;text-align:center">
+      You've used all of the ${label} included in your ${product}plan this
+      period. ${allowanceOutcome(opts, true)}
+    </p>
+    ${cta(opts.manageBillingUrl, opts.billsOverage ? "Review plan" : "Upgrade plan")}`,
+      opts.manageBillingUrl,
+    ),
+  };
+};
