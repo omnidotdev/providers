@@ -1,5 +1,13 @@
 # @omnidotdev/providers
 
+## 0.10.0
+
+### Minor Changes
+
+- [#111](https://github.com/omnidotdev/providers/pull/111) [`115fae4`](https://github.com/omnidotdev/providers/commit/115fae4cd5ecbef0269f7a2bcfbed6fc9a61eeea) Thanks [@coopbri](https://github.com/coopbri)! - Add low-credit and included-allowance billing emails
+
+  `billing-emails` gains `creditBalanceLowTemplate` (the shared credit balance is running low, shown in credits, with a Buy credits link; a separate "out of credits" variant at zero), and `allowanceWarningTemplate` / `allowanceExhaustedTemplate` for a plan's included monthly AI usage, requests, or emails: each says what happens when the allowance runs out (the feature pauses, or usage past it is billed as overage, pausing at a spending limit when the account has one) and links to upgrading the plan.
+
 ## 0.9.0
 
 ### Minor Changes
