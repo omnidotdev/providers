@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  allowanceExhaustedTemplate,
+  allowanceWarningTemplate,
+  creditBalanceLowTemplate,
   creditPurchaseReceiptTemplate,
   overageChargeFailedTemplate,
   paymentReceiptTemplate,
@@ -83,5 +86,101 @@ describe("billing email templates", () => {
     expect(html).toContain("$10.00");
     expect(html).toContain("1,000 credits");
     expect(html.toLowerCase()).toContain("receipt");
+  });
+});
+
+describe("credit balance low template", () => {
+  it("shows the remaining balance in credits and links to buying more", () => {
+    const { subject, html } = creditBalanceLowTemplate({
+      balanceCredits: 1234.56,
+      buyCreditsUrl: "https://account.omni.dev/billing?tab=ai",
+      manageBillingUrl: "https://account.omni.dev/billing",
+    });
+    expect(subject).toBe("Your Omni credits are running low");
+    expect(html).toContain("1,234 credits");
+    expect(html).toContain("https://account.omni.dev/billing?tab=ai");
+    expect(html).toContain("Buy credits");
+  });
+
+  it("uses the singular for one credit", () => {
+    expect(creditBalanceLowTemplate({ balanceCredits: 1 }).html).toContain(
+      "down to 1 credit.",
+    );
+  });
+
+  it("says the credits ran out at or below zero", () => {
+    for (const balanceCredits of [0, -12]) {
+      const { subject, html } = creditBalanceLowTemplate({ balanceCredits });
+      expect(subject).toBe("You're out of Omni credits");
+      expect(html).toContain("paused");
+      expect(html).not.toContain("-12");
+    }
+  });
+
+  it("degrades without a balance or link", () => {
+    const { html } = creditBalanceLowTemplate();
+    expect(html).toContain("running low");
+    expect(html).not.toContain("<a href");
+  });
+});
+
+describe("allowance alert templates", () => {
+  it("a warning names the product, the share used, and what pauses", () => {
+    const { subject, html } = allowanceWarningTemplate({
+      productName: "MyFi",
+      allowance: "ai",
+      percentUsed: 90,
+      resetsOn: "December 1, 2026",
+      manageBillingUrl: "https://example.com/billing",
+    });
+    expect(subject).toBe("You've used 90% of your included MyFi AI usage");
+    expect(html).toContain("AI features in MyFi pause");
+    expect(html).toContain("December 1, 2026");
+    expect(html).toContain("Upgrade plan");
+    expect(html).toContain("https://example.com/billing");
+  });
+
+  it("exhaustion says sending is paused on a plan without overage", () => {
+    const { subject, html } = allowanceExhaustedTemplate({
+      productName: "Herald",
+      allowance: "emails",
+    });
+    expect(subject).toBe("You've used all of your included Herald emails");
+    expect(html).toContain("Sending from Herald pauses until it resets");
+  });
+
+  it("refused requests are named for a requests allowance", () => {
+    const { html } = allowanceExhaustedTemplate({
+      productName: "Synapse",
+      allowance: "requests",
+    });
+    expect(html).toContain("New requests to Synapse are refused");
+  });
+
+  it("a plan with overage bills past the allowance instead of pausing", () => {
+    const warning = allowanceWarningTemplate({
+      productName: "Synapse",
+      allowance: "requests",
+      percentUsed: 90,
+      billsOverage: true,
+      manageBillingUrl: "https://example.com/billing",
+    });
+    expect(warning.html).toContain(
+      "Once it runs out, usage past the allowance is billed as overage",
+    );
+    // True whether or not the account has a hard limit
+    expect(warning.html).toContain(
+      "If you have a spending limit, usage pauses when it is reached",
+    );
+    expect(warning.html).not.toContain("up to your spending limit");
+    expect(warning.html).not.toContain("refused");
+    expect(warning.html).toContain("Review plan");
+
+    const exhausted = allowanceExhaustedTemplate({
+      allowance: "emails",
+      billsOverage: true,
+    });
+    expect(exhausted.subject).toBe("You've used all of your included emails");
+    expect(exhausted.html).toContain("From now on, usage past the allowance");
   });
 });

@@ -192,7 +192,87 @@ var creditPurchaseReceiptTemplate = (opts) => {
     ${cta(opts?.manageBillingUrl, "View billing")}`, opts?.manageBillingUrl)
   };
 };
+var creditCount = (credits) => {
+  const whole = Math.max(0, Math.floor(credits));
+  return `${whole.toLocaleString("en-US")} ${whole === 1 ? "credit" : "credits"}`;
+};
+var creditBalanceLowTemplate = (opts) => {
+  const balance = opts?.balanceCredits;
+  const empty = balance != null && balance <= 0;
+  if (empty) {
+    return {
+      subject: "You're out of Omni credits",
+      html: layout("You're out of credits", `<p style="font-size:14px;line-height:24px;text-align:center">
+      Your credit balance has run out, so AI features that use credits are paused
+      across your Omni products. Buy credits to resume them.
+    </p>
+    ${cta(opts?.buyCreditsUrl, "Buy credits")}`, opts?.manageBillingUrl)
+    };
+  }
+  const remaining = balance != null ? `Your credit balance is down to ${creditCount(balance)}.` : "Your credit balance is running low.";
+  return {
+    subject: "Your Omni credits are running low",
+    html: layout("Your credits are running low", `<p style="font-size:14px;line-height:24px;text-align:center">
+      ${remaining} Credits pay for AI features across your Omni products, and
+      those features pause when the balance reaches zero. Top up now to keep them
+      running.
+    </p>
+    ${cta(opts?.buyCreditsUrl, "Buy credits")}`, opts?.manageBillingUrl)
+  };
+};
+var ALLOWANCE_LABELS = {
+  ai: "AI usage",
+  requests: "requests",
+  emails: "emails"
+};
+var allowancePause = (kind, productName) => {
+  const inProduct = productName ? ` in ${productName}` : "";
+  switch (kind) {
+    case "ai":
+      return `AI features${inProduct} pause`;
+    case "requests":
+      return `new requests${productName ? ` to ${productName}` : ""} are refused`;
+    case "emails":
+      return `sending${productName ? ` from ${productName}` : ""} pauses`;
+  }
+};
+var allowanceOutcome = (opts, exhausted) => {
+  const resets = opts.resetsOn ? ` on ${opts.resetsOn}` : "";
+  if (opts.billsOverage) {
+    return `${exhausted ? "From now on" : "Once it runs out"}, usage past the allowance is billed as overage until it resets${resets}. If you have a spending limit, usage pauses when it is reached. Upgrade your plan for a larger allowance, or manage your spending limit.`;
+  }
+  const pause = allowancePause(opts.allowance, opts.productName);
+  return exhausted ? `${pause.charAt(0).toUpperCase()}${pause.slice(1)} until it resets${resets}. Upgrade your plan for a larger allowance to keep going now.` : `When it runs out, ${pause} until it resets${resets}. Upgrade your plan for a larger allowance to avoid the interruption.`;
+};
+var allowanceWarningTemplate = (opts) => {
+  const product = opts.productName ? `${opts.productName} ` : "";
+  const label = ALLOWANCE_LABELS[opts.allowance];
+  const used = opts.percentUsed != null ? `${opts.percentUsed}% of` : "most of";
+  return {
+    subject: `You've used ${used} your included ${product}${label}`,
+    html: layout(`You're close to your included ${label}`, `<p style="font-size:14px;line-height:24px;text-align:center">
+      You've used ${used} the ${label} included in your ${product}plan this
+      period. ${allowanceOutcome(opts, false)}
+    </p>
+    ${cta(opts.manageBillingUrl, opts.billsOverage ? "Review plan" : "Upgrade plan")}`, opts.manageBillingUrl)
+  };
+};
+var allowanceExhaustedTemplate = (opts) => {
+  const product = opts.productName ? `${opts.productName} ` : "";
+  const label = ALLOWANCE_LABELS[opts.allowance];
+  return {
+    subject: `You've used all of your included ${product}${label}`,
+    html: layout(`You've used all of your included ${label}`, `<p style="font-size:14px;line-height:24px;text-align:center">
+      You've used all of the ${label} included in your ${product}plan this
+      period. ${allowanceOutcome(opts, true)}
+    </p>
+    ${cta(opts.manageBillingUrl, opts.billsOverage ? "Review plan" : "Upgrade plan")}`, opts.manageBillingUrl)
+  };
+};
 export {
+  allowanceExhaustedTemplate,
+  allowanceWarningTemplate,
+  creditBalanceLowTemplate,
   creditPurchaseReceiptTemplate,
   creditsExhaustedTemplate,
   overageChargeFailedTemplate,
