@@ -80094,23 +80094,42 @@ var WARDEN_RELATIONS = {
 };
 // src/authz/staff.ts
 var OMNI_PLATFORM_ID = "omni";
+var SHADOW_LOG_DEDUPE_MS = 10 * 60000;
 var staffGateModeFromEnv = (value) => value?.trim().toLowerCase() === "enforce" ? "enforce" : "shadow";
 var createStaffGate = ({
-  authz,
   gate,
-  mode = "shadow"
+  mode,
+  apiUrl,
+  serviceKey,
+  authz: authzOverride
 }) => {
-  let warnedUnconfigured = false;
+  const enforce = mode === "enforce";
+  const authz = authzOverride !== undefined ? authzOverride : apiUrl ? new WardenAuthzProvider({ apiUrl, serviceKey }) : null;
+  const shadowLogged = new TtlCache({
+    defaultTtlMs: SHADOW_LOG_DEDUPE_MS
+  });
+  const shadowLog = (key, message, data) => {
+    if (shadowLogged.get(key) !== null)
+      return;
+    shadowLogged.set(key, true);
+    log("warn", "staff", message, { gate, ...data });
+  };
   const checkList = async (userId, level) => {
     if (!authz)
       throw new Error("staff list unavailable: authz not configured");
-    return authz.checkPermission(userId, "platform", OMNI_PLATFORM_ID, level);
+    const allowed = await authz.checkPermission(userId, "platform", OMNI_PLATFORM_ID, level);
+    return allowed === true;
   };
   const compare = async (userId, legacyAllowed, level) => {
+    if (!authz) {
+      shadowLog("unconfigured", "staff list shadow check skipped", {
+        reason: "authz not configured"
+      });
+      return;
+    }
     if (!userId) {
       if (legacyAllowed) {
-        log("warn", "staff", "staff list mismatch", {
-          gate,
+        shadowLog(`mismatch:none:${level}`, "staff list mismatch", {
           level,
           userId: null,
           legacy: true,
@@ -80119,32 +80138,20 @@ var createStaffGate = ({
       }
       return;
     }
-    if (!authz) {
-      if (!warnedUnconfigured) {
-        warnedUnconfigured = true;
-        log("warn", "staff", "staff list shadow check skipped: authz not configured", { gate });
-      }
-      return;
-    }
+    let staff;
     try {
-      const staff = await checkList(userId, level);
-      if (staff !== legacyAllowed) {
-        log("warn", "staff", "staff list mismatch", {
-          gate,
-          level,
-          userId,
-          legacy: legacyAllowed,
-          staff
-        });
-      }
+      staff = await checkList(userId, level);
     } catch (err) {
-      log("warn", "staff", "staff list shadow check failed", {
-        gate,
+      shadowLog(`failed:${userId}:${level}`, "staff list shadow check failed", {
         level,
         userId,
         legacy: legacyAllowed,
         error: err instanceof Error ? err.message : String(err)
       });
+      return;
+    }
+    if (staff !== legacyAllowed) {
+      shadowLog(`mismatch:${userId}:${level}:${legacyAllowed}`, "staff list mismatch", { level, userId, legacy: legacyAllowed, staff });
     }
   };
   const isStaff = async ({
@@ -80152,8 +80159,8 @@ var createStaffGate = ({
     legacyAllowed,
     level = "staff"
   }) => {
-    if (mode === "shadow") {
-      compare(userId, legacyAllowed, level);
+    if (!enforce) {
+      compare(userId, legacyAllowed, level).catch(() => {});
       return legacyAllowed;
     }
     if (!userId)
@@ -80170,7 +80177,7 @@ var createStaffGate = ({
       return false;
     }
   };
-  return { mode, isStaff };
+  return { mode: enforce ? "enforce" : "shadow", isStaff };
 };
 
 // src/authz/index.ts

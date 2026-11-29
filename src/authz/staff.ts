@@ -1,9 +1,14 @@
+import { TtlCache } from "../util/cache";
 import { log } from "../util/log";
+import { WardenAuthzProvider } from "./warden";
 
 import type { AuthzProvider } from "./interface";
 
 /** The single platform object that holds the Omni staff list in Warden */
 const OMNI_PLATFORM_ID = "omni";
+
+/** How long one (gate, user, level, kind) shadow log line is suppressed */
+const SHADOW_LOG_DEDUPE_MS = 10 * 60_000;
 
 /**
  * Staff tier to check. `staff` is anyone on the Omni staff list; `admin` is the
@@ -21,16 +26,33 @@ type StaffLevel = "staff" | "admin";
 type StaffGateMode = "shadow" | "enforce";
 
 type StaffGateConfig = {
-  /** Warden authz provider; null or undefined when Warden is not configured */
-  authz: Pick<AuthzProvider, "checkPermission"> | null | undefined;
   /** Stable gate name, used only in logs (e.g. "aether.billing-mutation") */
   gate: string;
-  /** Defaults to `shadow` */
+  /**
+   * Defaults to `shadow`. Only the exact value `enforce` enforces, so a bad
+   * value never silently flips a gate
+   */
   mode?: StaffGateMode;
+  /**
+   * Warden PDP URL. The gate builds its own provider from this (with its own
+   * circuit breaker), so staff checks can never trip the breaker a service's
+   * other permission checks share. Unset means Warden is not configured
+   */
+  apiUrl?: string;
+  /** Warden service key, sent with `apiUrl` */
+  serviceKey?: string;
+  /**
+   * Use this provider instead of building one from `apiUrl` (Warden itself,
+   * which checks its own store, and tests)
+   */
+  authz?: Pick<AuthzProvider, "checkPermission"> | null;
 };
 
 type StaffCheckInput = {
-  /** Gatekeeper user id of the caller (the Warden `user:<id>` subject) */
+  /**
+   * Gatekeeper user id of the caller (the Warden `user:<id>` subject). Must
+   * come from the verified token or session, never from request input
+   */
   userId: string | null | undefined;
   /**
    * The gate's legacy decision (today's rule). Returned as-is in shadow mode
@@ -46,7 +68,9 @@ type StaffGate = {
   /**
    * Whether the caller passes this gate. In shadow mode this resolves to
    * `legacyAllowed` immediately and compares in the background; in enforce
-   * mode it resolves to the staff list answer, or false on any failure
+   * mode it resolves to the staff list answer, or false on any failure.
+   * Enforce answers are cached by the provider for up to 2 minutes, so a
+   * removal from the list takes up to that long to apply
    */
   isStaff: (input: StaffCheckInput) => Promise<boolean>;
 };
@@ -64,18 +88,45 @@ const staffGateModeFromEnv = (value: string | undefined): StaffGateMode =>
  * opaque user id
  */
 const createStaffGate = ({
-  authz,
   gate,
-  mode = "shadow",
+  mode,
+  apiUrl,
+  serviceKey,
+  authz: authzOverride,
 }: StaffGateConfig): StaffGate => {
-  let warnedUnconfigured = false;
+  const enforce = mode === "enforce";
+
+  const authz: Pick<AuthzProvider, "checkPermission"> | null =
+    authzOverride !== undefined
+      ? authzOverride
+      : apiUrl
+        ? new WardenAuthzProvider({ apiUrl, serviceKey })
+        : null;
+
+  // Shadow logs repeat for the same user on every request; say each once per
+  // window so a known gap does not flood the logs
+  const shadowLogged = new TtlCache<true>({
+    defaultTtlMs: SHADOW_LOG_DEDUPE_MS,
+  });
+  const shadowLog = (key: string, message: string, data: object) => {
+    if (shadowLogged.get(key) !== null) return;
+    shadowLogged.set(key, true);
+    log("warn", "staff", message, { gate, ...data });
+  };
 
   const checkList = async (
     userId: string,
     level: StaffLevel,
   ): Promise<boolean> => {
     if (!authz) throw new Error("staff list unavailable: authz not configured");
-    return authz.checkPermission(userId, "platform", OMNI_PLATFORM_ID, level);
+    const allowed = await authz.checkPermission(
+      userId,
+      "platform",
+      OMNI_PLATFORM_ID,
+      level,
+    );
+    // Only a real `true` admits; a malformed answer is a deny
+    return allowed === true;
   };
 
   const compare = async (
@@ -83,11 +134,17 @@ const createStaffGate = ({
     legacyAllowed: boolean,
     level: StaffLevel,
   ): Promise<void> => {
+    if (!authz) {
+      shadowLog("unconfigured", "staff list shadow check skipped", {
+        reason: "authz not configured",
+      });
+      return;
+    }
+
     // No caller identity means the staff list cannot admit them
     if (!userId) {
       if (legacyAllowed) {
-        log("warn", "staff", "staff list mismatch", {
-          gate,
+        shadowLog(`mismatch:none:${level}`, "staff list mismatch", {
           level,
           userId: null,
           legacy: true,
@@ -97,39 +154,25 @@ const createStaffGate = ({
       return;
     }
 
-    if (!authz) {
-      // Say so once per gate rather than on every request
-      if (!warnedUnconfigured) {
-        warnedUnconfigured = true;
-        log(
-          "warn",
-          "staff",
-          "staff list shadow check skipped: authz not configured",
-          { gate },
-        );
-      }
-      return;
-    }
-
+    let staff: boolean;
     try {
-      const staff = await checkList(userId, level);
-      if (staff !== legacyAllowed) {
-        log("warn", "staff", "staff list mismatch", {
-          gate,
-          level,
-          userId,
-          legacy: legacyAllowed,
-          staff,
-        });
-      }
+      staff = await checkList(userId, level);
     } catch (err) {
-      log("warn", "staff", "staff list shadow check failed", {
-        gate,
+      shadowLog(`failed:${userId}:${level}`, "staff list shadow check failed", {
         level,
         userId,
         legacy: legacyAllowed,
         error: err instanceof Error ? err.message : String(err),
       });
+      return;
+    }
+
+    if (staff !== legacyAllowed) {
+      shadowLog(
+        `mismatch:${userId}:${level}:${legacyAllowed}`,
+        "staff list mismatch",
+        { level, userId, legacy: legacyAllowed, staff },
+      );
     }
   };
 
@@ -138,9 +181,9 @@ const createStaffGate = ({
     legacyAllowed,
     level = "staff",
   }: StaffCheckInput): Promise<boolean> => {
-    if (mode === "shadow") {
+    if (!enforce) {
       // Background compare so shadow mode never adds latency or failure modes
-      void compare(userId, legacyAllowed, level);
+      compare(userId, legacyAllowed, level).catch(() => {});
       return legacyAllowed;
     }
 
@@ -160,7 +203,7 @@ const createStaffGate = ({
     }
   };
 
-  return { mode, isStaff };
+  return { mode: enforce ? "enforce" : "shadow", isStaff };
 };
 
 export type {

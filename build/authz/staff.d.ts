@@ -15,15 +15,32 @@ type StaffLevel = "staff" | "admin";
  */
 type StaffGateMode = "shadow" | "enforce";
 type StaffGateConfig = {
-    /** Warden authz provider; null or undefined when Warden is not configured */
-    authz: Pick<AuthzProvider, "checkPermission"> | null | undefined;
     /** Stable gate name, used only in logs (e.g. "aether.billing-mutation") */
     gate: string;
-    /** Defaults to `shadow` */
+    /**
+     * Defaults to `shadow`. Only the exact value `enforce` enforces, so a bad
+     * value never silently flips a gate
+     */
     mode?: StaffGateMode;
+    /**
+     * Warden PDP URL. The gate builds its own provider from this (with its own
+     * circuit breaker), so staff checks can never trip the breaker a service's
+     * other permission checks share. Unset means Warden is not configured
+     */
+    apiUrl?: string;
+    /** Warden service key, sent with `apiUrl` */
+    serviceKey?: string;
+    /**
+     * Use this provider instead of building one from `apiUrl` (Warden itself,
+     * which checks its own store, and tests)
+     */
+    authz?: Pick<AuthzProvider, "checkPermission"> | null;
 };
 type StaffCheckInput = {
-    /** Gatekeeper user id of the caller (the Warden `user:<id>` subject) */
+    /**
+     * Gatekeeper user id of the caller (the Warden `user:<id>` subject). Must
+     * come from the verified token or session, never from request input
+     */
     userId: string | null | undefined;
     /**
      * The gate's legacy decision (today's rule). Returned as-is in shadow mode
@@ -38,7 +55,9 @@ type StaffGate = {
     /**
      * Whether the caller passes this gate. In shadow mode this resolves to
      * `legacyAllowed` immediately and compares in the background; in enforce
-     * mode it resolves to the staff list answer, or false on any failure
+     * mode it resolves to the staff list answer, or false on any failure.
+     * Enforce answers are cached by the provider for up to 2 minutes, so a
+     * removal from the list takes up to that long to apply
      */
     isStaff: (input: StaffCheckInput) => Promise<boolean>;
 };
@@ -52,6 +71,6 @@ declare const staffGateModeFromEnv: (value: string | undefined) => StaffGateMode
  * `platform:omni#admin` in Warden). Never logs an email or other PII, only the
  * opaque user id
  */
-declare const createStaffGate: ({ authz, gate, mode, }: StaffGateConfig) => StaffGate;
+declare const createStaffGate: ({ gate, mode, apiUrl, serviceKey, authz: authzOverride, }: StaffGateConfig) => StaffGate;
 export type { StaffCheckInput, StaffGate, StaffGateConfig, StaffGateMode, StaffLevel, };
 export { OMNI_PLATFORM_ID, createStaffGate, staffGateModeFromEnv };

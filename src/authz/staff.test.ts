@@ -117,15 +117,70 @@ describe("createStaffGate (shadow)", () => {
     expect(await gate.isStaff({ userId: "u2", legacyAllowed: true })).toBe(
       true,
     );
-    await flush();
-
-    expect(error).not.toHaveBeenCalled();
   });
 
   it("flags a legacy admit with no user id", async () => {
     const gate = createStaffGate({ authz: authzReturning(true), gate: "g" });
 
     expect(await gate.isStaff({ userId: null, legacyAllowed: true })).toBe(
+      true,
+    );
+    await flush();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("never waits on Warden", async () => {
+    const gate = createStaffGate({
+      authz: { checkPermission: () => new Promise<boolean>(() => {}) },
+      gate: "g",
+    });
+
+    expect(await gate.isStaff({ userId: "u1", legacyAllowed: true })).toBe(
+      true,
+    );
+  });
+
+  it("logs a failed shadow check once per user", async () => {
+    const gate = createStaffGate({ authz: authzThrowing(), gate: "g" });
+
+    await gate.isStaff({ userId: "u1", legacyAllowed: true });
+    await gate.isStaff({ userId: "u1", legacyAllowed: true });
+    await flush();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const entry = JSON.parse(String(warn.mock.calls[0]?.[0]));
+    expect(entry.message).toBe("staff list shadow check failed");
+  });
+
+  it("logs a repeated mismatch once", async () => {
+    const gate = createStaffGate({ authz: authzReturning(false), gate: "g" });
+
+    for (let i = 0; i < 3; i++) {
+      await gate.isStaff({ userId: "u1", legacyAllowed: true });
+      await flush();
+    }
+
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats an unknown mode as shadow", async () => {
+    const gate = createStaffGate({
+      authz: authzReturning(false),
+      gate: "g",
+      mode: "Enforce" as never,
+    });
+
+    expect(gate.mode).toBe("shadow");
+    expect(await gate.isStaff({ userId: "u1", legacyAllowed: true })).toBe(
+      true,
+    );
+  });
+
+  it("is unconfigured without an apiUrl or provider", async () => {
+    const gate = createStaffGate({ gate: "g" });
+
+    expect(await gate.isStaff({ userId: "u1", legacyAllowed: true })).toBe(
       true,
     );
     await flush();
@@ -186,6 +241,89 @@ describe("createStaffGate (enforce)", () => {
     expect(await gate.isStaff({ userId: "u1", legacyAllowed: true })).toBe(
       false,
     );
+  });
+
+  it("checks the admin relation when asked", async () => {
+    const authz = authzReturning(true);
+    const gate = createStaffGate({ authz, gate: "g", mode: "enforce" });
+
+    expect(
+      await gate.isStaff({
+        userId: "u1",
+        legacyAllowed: false,
+        level: "admin",
+      }),
+    ).toBe(true);
+    expect(authz.checkPermission).toHaveBeenCalledWith(
+      "u1",
+      "platform",
+      "omni",
+      "admin",
+    );
+  });
+
+  it("denies a malformed provider answer", async () => {
+    const gate = createStaffGate({
+      authz: { checkPermission: async () => "false" as unknown as boolean },
+      gate: "g",
+      mode: "enforce",
+    });
+
+    expect(await gate.isStaff({ userId: "u1", legacyAllowed: true })).toBe(
+      false,
+    );
+  });
+
+  it("fails closed against a real provider when Warden errors", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = mock(
+      async () => new Response("bad", { status: 500 }),
+    ) as unknown as typeof fetch;
+    try {
+      const gate = createStaffGate({
+        apiUrl: "http://warden.test",
+        serviceKey: "k",
+        gate: "g",
+        mode: "enforce",
+      });
+
+      expect(await gate.isStaff({ userId: "u1", legacyAllowed: true })).toBe(
+        false,
+      );
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("asks a real provider about platform:omni", async () => {
+    const realFetch = globalThis.fetch;
+    const fetchMock = mock(
+      async () => new Response(JSON.stringify({ allowed: true })),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const gate = createStaffGate({
+        apiUrl: "http://warden.test",
+        gate: "g",
+        mode: "enforce",
+      });
+
+      expect(await gate.isStaff({ userId: "u1", legacyAllowed: false })).toBe(
+        true,
+      );
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [
+        string,
+        RequestInit,
+      ];
+      expect(url).toBe("http://warden.test/check");
+      expect(JSON.parse(String(init.body))).toEqual({
+        user: "user:u1",
+        relation: "staff",
+        object: "platform:omni",
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 
   it("denies a caller with no user id without calling Warden", async () => {
