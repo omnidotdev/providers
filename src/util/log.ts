@@ -10,11 +10,12 @@ function log(
   message: string,
   data?: Record<string, unknown>,
 ): void {
+  // Reserved fields go last so caller data can never overwrite the severity
   const entry = {
+    ...data,
     level,
     module,
     message,
-    ...data,
     timestamp: new Date().toISOString(),
   };
 
