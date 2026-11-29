@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.12.0
+
+### Minor Changes
+
+- [#115](https://github.com/omnidotdev/providers/pull/115) [`7af23ce`](https://github.com/omnidotdev/providers/commit/7af23ce779cd67b3b07d47d34a7962b36b08d86c) Thanks [@coopbri](https://github.com/coopbri)! - `unpaidWorkspaceDeletionTemplate` takes an optional `selfServeCopy`, how to get a copy of the data without asking support (e.g. downloading database backups), shown ahead of the support address
+
 ## 0.11.0
 
 ### Minor Changes
