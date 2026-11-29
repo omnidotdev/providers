@@ -1,6 +1,6 @@
 export { GatekeeperApiKeyProvider, NoopApiKeyProvider, createApiKeyProvider, } from "./apiKey";
 export { GatekeeperOrgClient, GatekeeperOrgError, OMNI_CLAIMS_NAMESPACE, createAuthCache, createGetAuth, createOidcClient, createOmniOAuthConfig, createOrganizationHydrator, ensureFreshAccessToken, extractOrgClaims, fetchUserInfo, isInvalidGrant, isSlimOrganizationClaim, normalizeWorkspaceLinks, publicWorkspaceLinks, resolveAccessToken, verifyAccessToken, } from "./auth";
-export { WARDEN_RELATIONS, WardenAuthzProvider, createAuthzProvider, } from "./authz";
+export { OMNI_PLATFORM_ID, WARDEN_RELATIONS, WardenAuthzProvider, createAuthzProvider, createStaffGate, staffGateModeFromEnv, } from "./authz";
 export { AetherBillingProvider, BILLING_WRITE_FAILED_EVENT, CENTS_PER_CREDIT, CREDITS_PER_USD, DEFAULT_CREDIT_COGS_MARKUP, NoopBillingProvider, accountCreditDisplay, createBillingProvider, createEntitlementCapResolver, createSpendBreaker, createStaticCapResolver, creditsFromBalanceUsd, creditsFromChargeUsd, creditsFromCostCents, formatCredits, formatMinorAmount, isPermissionError, isWithinLimit, probeWriteScope, safePaymentWrite, usdFromCredits, utcDayKey, } from "./billing";
 export { OMNI_COMMUNITY_SOCIAL_LINKS, OMNI_SOCIALS, OMNI_SOCIAL_LINKS, } from "./brand";
 export { PUBLIC_CATALOG_QUERY, fetchPublicCatalog, normalizePublicCatalog, } from "./catalog";
@@ -16,7 +16,7 @@ export { TtlCache } from "./util/cache";
 export { CircuitBreaker } from "./util/circuitBreaker";
 export type { ApiKeyInfo, ApiKeyProvider, ApiKeyProviderConfig, GatekeeperApiKeyProviderConfig, NoopApiKeyProviderConfig, } from "./apiKey";
 export type { AuthCache, AuthCacheConfig, BetterAuthApi, CachedAuthData, EnsureFreshTokenConfig, GatekeeperInvitation, GatekeeperMember, GatekeeperMemberRole, GatekeeperOrganization, GetAuthConfig, GetAuthSession, OidcClient, OidcClientConfig, OidcDiscovery, OmniOAuthConfig, OrganizationClaim, OrganizationHydrator, OrganizationHydratorConfig, ResolveAccessTokenConfig, SetCookieFn, TokenPayload, TokenResult, UserInfoClaims, VerifyAccessTokenConfig, WorkspaceLink, WorkspaceLinkVisibility, } from "./auth";
-export type { AuthzProvider, AuthzProviderConfig, AuthzTuple, PermissionCheck, PermissionCheckResult, TupleSyncResult, WardenAuthzProviderConfig, WardenRelation, WardenResourceType, } from "./authz";
+export type { AuthzProvider, AuthzProviderConfig, AuthzTuple, PermissionCheck, PermissionCheckResult, StaffCheckInput, StaffGate, StaffGateConfig, StaffGateMode, StaffLevel, TupleSyncResult, WardenAuthzProviderConfig, WardenRelation, WardenResourceType, } from "./authz";
 export type { AccountCredit, AccountCreditDisplay, AetherBillingProviderConfig, AlertEventsProvider, BillingProvider, BillingProviderConfig, CapResolver, CheckoutParams, CheckoutWithWorkspaceParams, CheckoutWithWorkspaceResponse, Entitlement, EntitlementCapResolverConfig, EntitlementsResponse, EntitlementsResult, NoopBillingProviderConfig, Price, Product, Recurring, SafePaymentWriteOptions, ScopeProbeResult, SpendBreaker, Subscription, } from "./billing";
 export type { OmniSocial } from "./brand";
 export type { FetchPublicCatalogOptions, PublicBundle, PublicCatalog, PublicConnection, PublicProduct, PublicRealm, } from "./catalog";

@@ -27,6 +27,7 @@ export const WARDEN_RELATIONS = {
   vortex_mcp_server: ["owner", "editor", "viewer"],
   profile: ["creator"],
   store: ["owner", "admin", "editor", "member"],
+  platform: ["admin", "staff"],
 } as const;
 
 /** A resource type that has user-assignable role relations in Warden. */

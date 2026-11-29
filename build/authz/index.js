@@ -378,7 +378,88 @@ var WARDEN_RELATIONS = {
   vortex_plugin: ["owner", "editor", "viewer"],
   vortex_mcp_server: ["owner", "editor", "viewer"],
   profile: ["creator"],
-  store: ["owner", "admin", "editor", "member"]
+  store: ["owner", "admin", "editor", "member"],
+  platform: ["admin", "staff"]
+};
+// src/authz/staff.ts
+var OMNI_PLATFORM_ID = "omni";
+var staffGateModeFromEnv = (value) => value?.trim().toLowerCase() === "enforce" ? "enforce" : "shadow";
+var createStaffGate = ({
+  authz,
+  gate,
+  mode = "shadow"
+}) => {
+  let warnedUnconfigured = false;
+  const checkList = async (userId, level) => {
+    if (!authz)
+      throw new Error("staff list unavailable: authz not configured");
+    return authz.checkPermission(userId, "platform", OMNI_PLATFORM_ID, level);
+  };
+  const compare = async (userId, legacyAllowed, level) => {
+    if (!userId) {
+      if (legacyAllowed) {
+        log("warn", "staff", "staff list mismatch", {
+          gate,
+          level,
+          userId: null,
+          legacy: true,
+          staff: false
+        });
+      }
+      return;
+    }
+    if (!authz) {
+      if (!warnedUnconfigured) {
+        warnedUnconfigured = true;
+        log("warn", "staff", "staff list shadow check skipped: authz not configured", { gate });
+      }
+      return;
+    }
+    try {
+      const staff = await checkList(userId, level);
+      if (staff !== legacyAllowed) {
+        log("warn", "staff", "staff list mismatch", {
+          gate,
+          level,
+          userId,
+          legacy: legacyAllowed,
+          staff
+        });
+      }
+    } catch (err) {
+      log("warn", "staff", "staff list shadow check failed", {
+        gate,
+        level,
+        userId,
+        legacy: legacyAllowed,
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+  const isStaff = async ({
+    userId,
+    legacyAllowed,
+    level = "staff"
+  }) => {
+    if (mode === "shadow") {
+      compare(userId, legacyAllowed, level);
+      return legacyAllowed;
+    }
+    if (!userId)
+      return false;
+    try {
+      return await checkList(userId, level);
+    } catch (err) {
+      log("error", "staff", "staff list check failed", {
+        gate,
+        level,
+        userId,
+        error: err instanceof Error ? err.message : String(err)
+      });
+      return false;
+    }
+  };
+  return { mode, isStaff };
 };
 
 // src/authz/index.ts
@@ -389,7 +470,10 @@ var createAuthzProvider = (config) => {
   return new WardenAuthzProvider({ ...config, apiUrl: config.apiUrl });
 };
 export {
+  OMNI_PLATFORM_ID,
   WARDEN_RELATIONS,
   WardenAuthzProvider,
-  createAuthzProvider
+  createAuthzProvider,
+  createStaffGate,
+  staffGateModeFromEnv
 };

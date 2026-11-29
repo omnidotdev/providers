@@ -27,9 +27,12 @@ export {
 } from "./auth";
 // AuthZ
 export {
+  OMNI_PLATFORM_ID,
   WARDEN_RELATIONS,
   WardenAuthzProvider,
   createAuthzProvider,
+  createStaffGate,
+  staffGateModeFromEnv,
 } from "./authz";
 // Billing
 export {
@@ -160,6 +163,11 @@ export type {
   AuthzTuple,
   PermissionCheck,
   PermissionCheckResult,
+  StaffCheckInput,
+  StaffGate,
+  StaffGateConfig,
+  StaffGateMode,
+  StaffLevel,
   TupleSyncResult,
   WardenAuthzProviderConfig,
   WardenRelation,
