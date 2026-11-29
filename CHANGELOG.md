@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.11.0
+
+### Minor Changes
+
+- [#113](https://github.com/omnidotdev/providers/pull/113) [`4c1eec8`](https://github.com/omnidotdev/providers/commit/4c1eec8ddf2f43c8ac3a1b767fa7d33e08e8aaf6) Thanks [@coopbri](https://github.com/coopbri)! - Add `unpaidWorkspaceDeletionTemplate` to `billing-emails`: the warning sent a week and a day before a workspace paused for having no plan is deleted, with a primary and a secondary plan choice, how to get a copy of the data, and how long support can restore it after deletion
+
 ## 0.10.0
 
 ### Minor Changes
