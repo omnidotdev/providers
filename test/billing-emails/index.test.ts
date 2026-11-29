@@ -219,6 +219,16 @@ describe("unpaid workspace deletion template", () => {
     expect(html).not.toMatch(/\$\d/);
   });
 
+  it("offers a self-serve copy ahead of support when there is one", () => {
+    const { html } = unpaidWorkspaceDeletionTemplate({
+      daysLeft: 7,
+      selfServeCopy: "Download your database backups from the dashboard",
+    });
+    expect(html).toContain(
+      "Want a copy of your data first? Download your database backups from the dashboard, or write to",
+    );
+  });
+
   it("says tomorrow on the final warning", () => {
     expect(
       unpaidWorkspaceDeletionTemplate({ productName: "Fractal", daysLeft: 1 })
