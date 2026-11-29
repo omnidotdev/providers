@@ -10,6 +10,7 @@ import {
   productNameFromAppId,
   renewalReminderTemplate,
   subscriptionCanceledTemplate,
+  unpaidWorkspaceDeletionTemplate,
 } from "../../src/billing-emails";
 
 describe("productNameFromAppId", () => {
@@ -182,5 +183,55 @@ describe("allowance alert templates", () => {
     });
     expect(exhausted.subject).toBe("You've used all of your included emails");
     expect(exhausted.html).toContain("From now on, usage past the allowance");
+  });
+});
+
+describe("unpaid workspace deletion template", () => {
+  const actions = {
+    primaryAction: {
+      href: "https://account.omni.dev/billing?detail=fractal&workspace=acme",
+      label: "Add a card for Pro",
+    },
+    secondaryAction: {
+      href: "https://account.omni.dev/billing?detail=fractal&workspace=acme",
+      label: "Switch to Hobby",
+    },
+  };
+
+  it("names the deletion date, both choices, the copy path and the restore window", () => {
+    const { subject, html } = unpaidWorkspaceDeletionTemplate({
+      productName: "Fractal",
+      workspaceName: "Acme",
+      daysLeft: 7,
+      deletionDate: "December 29, 2026",
+      restoreDays: 7,
+      ...actions,
+    });
+    expect(subject).toBe("Your Fractal workspace will be deleted in 7 days");
+    expect(html).toContain("The Acme workspace is paused");
+    expect(html).toContain("until December 29, 2026");
+    expect(html).toContain("Add a card for Pro");
+    expect(html).toContain("Switch to Hobby");
+    expect(html).toContain("detail=fractal&workspace=acme");
+    expect(html).toContain("support@omni.dev");
+    expect(html).toContain("restore it for 7 days");
+    // No prices: the plan page shows them
+    expect(html).not.toMatch(/\$\d/);
+  });
+
+  it("says tomorrow on the final warning", () => {
+    expect(
+      unpaidWorkspaceDeletionTemplate({ productName: "Fractal", daysLeft: 1 })
+        .subject,
+    ).toBe("Your Fractal workspace will be deleted tomorrow");
+  });
+
+  it("escapes a workspace name", () => {
+    const { html } = unpaidWorkspaceDeletionTemplate({
+      workspaceName: '<img src=x onerror="a">',
+      daysLeft: 7,
+    });
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
   });
 });

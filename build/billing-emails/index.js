@@ -269,6 +269,35 @@ var allowanceExhaustedTemplate = (opts) => {
     ${cta(opts.manageBillingUrl, opts.billsOverage ? "Review plan" : "Upgrade plan")}`, opts.manageBillingUrl)
   };
 };
+var escapeHtml = (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var secondaryCta = (action) => action ? `
+<p style="text-align:center;margin:-12px 0 24px">
+  <a href="${action.href}" style="color:${BRAND};border:1px solid ${BRAND};border-radius:8px;padding:11px 16px;text-decoration:none;display:inline-block">${action.label}</a>
+</p>`.trim() : "";
+var unpaidWorkspaceDeletionTemplate = (opts) => {
+  const product = opts.productName ? `${opts.productName} ` : "";
+  const when = opts.daysLeft <= 1 ? "tomorrow" : `in ${opts.daysLeft} ${opts.daysLeft === 1 ? "day" : "days"}`;
+  const workspace = opts.workspaceName ? `The ${escapeHtml(opts.workspaceName)} workspace` : "Your workspace";
+  const until = opts.deletionDate ? ` until ${opts.deletionDate}` : "";
+  const support = opts.supportEmail ?? "support@omni.dev";
+  const before = opts.deletionDate ? ` before ${opts.deletionDate}` : "";
+  const restore = opts.restoreDays != null ? `After deletion, support can still restore it for ${opts.restoreDays} days. After that, its data is gone for good.` : "After that, its data is gone for good.";
+  return {
+    subject: `Your ${product}workspace will be deleted ${when}`,
+    html: layout(`Your workspace will be deleted ${when}`, `<p style="font-size:14px;line-height:24px;text-align:center">
+      ${workspace} is paused because it has no plan. Its apps and data are kept${until},
+      then deleted. Choose a plan before then to bring everything back exactly as
+      it was.
+    </p>
+    ${cta(opts.primaryAction?.href, opts.primaryAction?.label ?? "")}
+    ${secondaryCta(opts.secondaryAction)}
+    <p style="font-size:14px;line-height:24px;text-align:center">
+      Want a copy of your data first? Write to
+      <a href="mailto:${support}" style="color:${BRAND}">${support}</a>${before}.
+      ${restore}
+    </p>`, opts.manageBillingUrl)
+  };
+};
 export {
   allowanceExhaustedTemplate,
   allowanceWarningTemplate,
@@ -285,5 +314,6 @@ export {
   spendWarningTemplate,
   subscriptionCanceledTemplate,
   trialEndingTemplate,
-  trialPausedTemplate
+  trialPausedTemplate,
+  unpaidWorkspaceDeletionTemplate
 };
