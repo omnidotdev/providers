@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.13.2
+
+### Patch Changes
+
+- [#121](https://github.com/omnidotdev/providers/pull/121) [`9ada0f3`](https://github.com/omnidotdev/providers/commit/9ada0f3c35ff0720222890e21fda2e87b19c918f) Thanks [@coopbri](https://github.com/coopbri)! - Billing emails no longer tell the reader to visit their billing settings without a link: the footer now appears only when a billing URL is passed. `subscriptionCanceledTemplate` takes an optional `manageBillingUrl` that links its footer (still no resubscribe button). The credits-used-up email now says metered services are paused and resume at the next period or on a paid plan, with a "Choose a plan" button, instead of promising they keep running once a card is added.
+
 ## 0.13.1
 
 ### Patch Changes
