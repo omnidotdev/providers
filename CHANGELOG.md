@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.13.1
+
+### Patch Changes
+
+- [#119](https://github.com/omnidotdev/providers/pull/119) [`08c9215`](https://github.com/omnidotdev/providers/commit/08c92150209fa495e553b08b25ad4808c96b35e8) Thanks [@coopbri](https://github.com/coopbri)! - Staff gate log lines now keep their real severity (`warn` for a shadow mismatch, `error` for an enforce failure) and report the checked tier as `staffLevel`. The shared logger also no longer lets a caller's data overwrite `level`, `module` or `message`.
+
 ## 0.13.0
 
 ### Minor Changes
