@@ -184,6 +184,12 @@ export declare const unpaidWorkspaceDeletionTemplate: (opts: {
     secondaryAction?: EmailAction;
     /** Where to ask for a copy of the data */
     supportEmail?: string;
+    /**
+     * How to get a copy without asking, as a sentence fragment that reads after
+     * "Want a copy of your data first?", e.g. "Download your database backups
+     * from the Backups tab of each database in the Fractal dashboard"
+     */
+    selfServeCopy?: string;
     manageBillingUrl?: string;
 }) => BillingTemplate;
 export {};

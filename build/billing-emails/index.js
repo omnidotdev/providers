@@ -292,7 +292,7 @@ var unpaidWorkspaceDeletionTemplate = (opts) => {
     ${cta(opts.primaryAction?.href, opts.primaryAction?.label ?? "")}
     ${secondaryCta(opts.secondaryAction)}
     <p style="font-size:14px;line-height:24px;text-align:center">
-      Want a copy of your data first? Write to
+      Want a copy of your data first? ${opts.selfServeCopy ? `${opts.selfServeCopy}, or write to` : "Write to"}
       <a href="mailto:${support}" style="color:${BRAND}">${support}</a>${before}.
       ${restore}
     </p>`, opts.manageBillingUrl)

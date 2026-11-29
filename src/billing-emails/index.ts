@@ -608,6 +608,12 @@ export const unpaidWorkspaceDeletionTemplate = (opts: {
   secondaryAction?: EmailAction;
   /** Where to ask for a copy of the data */
   supportEmail?: string;
+  /**
+   * How to get a copy without asking, as a sentence fragment that reads after
+   * "Want a copy of your data first?", e.g. "Download your database backups
+   * from the Backups tab of each database in the Fractal dashboard"
+   */
+  selfServeCopy?: string;
   manageBillingUrl?: string;
 }): BillingTemplate => {
   const product = opts.productName ? `${opts.productName} ` : "";
@@ -638,7 +644,7 @@ export const unpaidWorkspaceDeletionTemplate = (opts: {
     ${cta(opts.primaryAction?.href, opts.primaryAction?.label ?? "")}
     ${secondaryCta(opts.secondaryAction)}
     <p style="font-size:14px;line-height:24px;text-align:center">
-      Want a copy of your data first? Write to
+      Want a copy of your data first? ${opts.selfServeCopy ? `${opts.selfServeCopy}, or write to` : "Write to"}
       <a href="mailto:${support}" style="color:${BRAND}">${support}</a>${before}.
       ${restore}
     </p>`,
