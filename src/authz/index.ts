@@ -19,6 +19,11 @@ const createAuthzProvider = (config: AuthzProviderConfig): AuthzProvider => {
 };
 
 export { WARDEN_RELATIONS } from "./relations";
+export {
+  OMNI_PLATFORM_ID,
+  createStaffGate,
+  staffGateModeFromEnv,
+} from "./staff";
 export { WardenAuthzProvider } from "./warden";
 
 export type {
@@ -29,6 +34,13 @@ export type {
   TupleSyncResult,
 } from "./interface";
 export type { WardenRelation, WardenResourceType } from "./relations";
+export type {
+  StaffCheckInput,
+  StaffGate,
+  StaffGateConfig,
+  StaffGateMode,
+  StaffLevel,
+} from "./staff";
 export type { WardenAuthzProviderConfig } from "./warden";
 export type { AuthzProviderConfig };
 export { createAuthzProvider };

@@ -80089,7 +80089,95 @@ var WARDEN_RELATIONS = {
   vortex_plugin: ["owner", "editor", "viewer"],
   vortex_mcp_server: ["owner", "editor", "viewer"],
   profile: ["creator"],
-  store: ["owner", "admin", "editor", "member"]
+  store: ["owner", "admin", "editor", "member"],
+  platform: ["admin", "staff"]
+};
+// src/authz/staff.ts
+var OMNI_PLATFORM_ID = "omni";
+var SHADOW_LOG_DEDUPE_MS = 10 * 60000;
+var staffGateModeFromEnv = (value) => value?.trim().toLowerCase() === "enforce" ? "enforce" : "shadow";
+var createStaffGate = ({
+  gate,
+  mode,
+  apiUrl,
+  serviceKey,
+  authz: authzOverride
+}) => {
+  const enforce = mode === "enforce";
+  const authz = authzOverride !== undefined ? authzOverride : apiUrl ? new WardenAuthzProvider({ apiUrl, serviceKey }) : null;
+  const shadowLogged = new TtlCache({
+    defaultTtlMs: SHADOW_LOG_DEDUPE_MS
+  });
+  const shadowLog = (key, message, data) => {
+    if (shadowLogged.get(key) !== null)
+      return;
+    shadowLogged.set(key, true);
+    log("warn", "staff", message, { gate, ...data });
+  };
+  const checkList = async (userId, level) => {
+    if (!authz)
+      throw new Error("staff list unavailable: authz not configured");
+    const allowed = await authz.checkPermission(userId, "platform", OMNI_PLATFORM_ID, level);
+    return allowed === true;
+  };
+  const compare = async (userId, legacyAllowed, level) => {
+    if (!authz) {
+      shadowLog("unconfigured", "staff list shadow check skipped", {
+        reason: "authz not configured"
+      });
+      return;
+    }
+    if (!userId) {
+      if (legacyAllowed) {
+        shadowLog(`mismatch:none:${level}`, "staff list mismatch", {
+          level,
+          userId: null,
+          legacy: true,
+          staff: false
+        });
+      }
+      return;
+    }
+    let staff;
+    try {
+      staff = await checkList(userId, level);
+    } catch (err) {
+      shadowLog(`failed:${userId}:${level}`, "staff list shadow check failed", {
+        level,
+        userId,
+        legacy: legacyAllowed,
+        error: err instanceof Error ? err.message : String(err)
+      });
+      return;
+    }
+    if (staff !== legacyAllowed) {
+      shadowLog(`mismatch:${userId}:${level}:${legacyAllowed}`, "staff list mismatch", { level, userId, legacy: legacyAllowed, staff });
+    }
+  };
+  const isStaff = async ({
+    userId,
+    legacyAllowed,
+    level = "staff"
+  }) => {
+    if (!enforce) {
+      compare(userId, legacyAllowed, level).catch(() => {});
+      return legacyAllowed;
+    }
+    if (!userId)
+      return false;
+    try {
+      return await checkList(userId, level);
+    } catch (err) {
+      log("error", "staff", "staff list check failed", {
+        gate,
+        level,
+        userId,
+        error: err instanceof Error ? err.message : String(err)
+      });
+      return false;
+    }
+  };
+  return { mode: enforce ? "enforce" : "shadow", isStaff };
 };
 
 // src/authz/index.ts
@@ -82315,6 +82403,7 @@ export {
   NoopStorageProvider,
   OMNI_CLAIMS_NAMESPACE,
   OMNI_COMMUNITY_SOCIAL_LINKS,
+  OMNI_PLATFORM_ID,
   OMNI_SOCIALS,
   OMNI_SOCIAL_LINKS,
   PUBLIC_CATALOG_QUERY,
@@ -82346,6 +82435,7 @@ export {
   createResilientS3Client,
   createSocialProvider,
   createSpendBreaker,
+  createStaffGate,
   createStaticCapResolver,
   createStorageProvider,
   creditsFromBalanceUsd,
@@ -82370,6 +82460,7 @@ export {
   registerSchemas,
   resolveAccessToken,
   safePaymentWrite,
+  staffGateModeFromEnv,
   usdFromCredits,
   utcDayKey,
   verifyAccessToken

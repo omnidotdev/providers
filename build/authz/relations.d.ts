@@ -27,6 +27,7 @@ export declare const WARDEN_RELATIONS: {
     readonly vortex_mcp_server: readonly ["owner", "editor", "viewer"];
     readonly profile: readonly ["creator"];
     readonly store: readonly ["owner", "admin", "editor", "member"];
+    readonly platform: readonly ["admin", "staff"];
 };
 /** A resource type that has user-assignable role relations in Warden. */
 export type WardenResourceType = keyof typeof WARDEN_RELATIONS;
