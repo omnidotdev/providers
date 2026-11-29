@@ -156,4 +156,34 @@ export declare const allowanceWarningTemplate: (opts: AllowanceAlertOptions & {
  * emails) is fully used, saying what changed and how to upgrade.
  */
 export declare const allowanceExhaustedTemplate: (opts: AllowanceAlertOptions) => BillingTemplate;
+/** A link button in a billing email */
+export interface EmailAction {
+    href: string;
+    label: string;
+}
+/**
+ * Sent ahead of deleting a workspace that was paused for having no paid plan:
+ * a week before and the day before. Says when the workspace's apps and data
+ * are deleted, how to keep them (choose a plan), how to get a copy first, and
+ * how long support can still restore it after deletion. No prices: the plan
+ * page shows them.
+ */
+export declare const unpaidWorkspaceDeletionTemplate: (opts: {
+    productName?: string;
+    /** Display name of the workspace; escaped */
+    workspaceName?: string;
+    /** Whole days until deletion; 1 reads as "tomorrow" */
+    daysLeft: number;
+    /** When deletion happens, already formatted for reading */
+    deletionDate?: string;
+    /** How long support can restore the workspace after deletion */
+    restoreDays?: number;
+    /** The main choice, e.g. adding a card to stay on the paid plan */
+    primaryAction?: EmailAction;
+    /** The other choice, e.g. switching to a smaller plan */
+    secondaryAction?: EmailAction;
+    /** Where to ask for a copy of the data */
+    supportEmail?: string;
+    manageBillingUrl?: string;
+}) => BillingTemplate;
 export {};
