@@ -59,10 +59,10 @@ class TtlCache {
 // src/util/log.ts
 function log(level, module, message, data) {
   const entry = {
+    ...data,
     level,
     module,
     message,
-    ...data,
     timestamp: new Date().toISOString()
   };
   if (level === "error") {
@@ -419,7 +419,7 @@ var createStaffGate = ({
     if (!userId) {
       if (legacyAllowed) {
         shadowLog(`mismatch:none:${level}`, "staff list mismatch", {
-          level,
+          staffLevel: level,
           userId: null,
           legacy: true,
           staff: false
@@ -432,7 +432,7 @@ var createStaffGate = ({
       staff = await checkList(userId, level);
     } catch (err) {
       shadowLog(`failed:${userId}:${level}`, "staff list shadow check failed", {
-        level,
+        staffLevel: level,
         userId,
         legacy: legacyAllowed,
         error: err instanceof Error ? err.message : String(err)
@@ -440,7 +440,7 @@ var createStaffGate = ({
       return;
     }
     if (staff !== legacyAllowed) {
-      shadowLog(`mismatch:${userId}:${level}:${legacyAllowed}`, "staff list mismatch", { level, userId, legacy: legacyAllowed, staff });
+      shadowLog(`mismatch:${userId}:${level}:${legacyAllowed}`, "staff list mismatch", { staffLevel: level, userId, legacy: legacyAllowed, staff });
     }
   };
   const isStaff = async ({
@@ -459,7 +459,7 @@ var createStaffGate = ({
     } catch (err) {
       log("error", "staff", "staff list check failed", {
         gate,
-        level,
+        staffLevel: level,
         userId,
         error: err instanceof Error ? err.message : String(err)
       });

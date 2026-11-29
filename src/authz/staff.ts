@@ -145,7 +145,7 @@ const createStaffGate = ({
     if (!userId) {
       if (legacyAllowed) {
         shadowLog(`mismatch:none:${level}`, "staff list mismatch", {
-          level,
+          staffLevel: level,
           userId: null,
           legacy: true,
           staff: false,
@@ -159,7 +159,7 @@ const createStaffGate = ({
       staff = await checkList(userId, level);
     } catch (err) {
       shadowLog(`failed:${userId}:${level}`, "staff list shadow check failed", {
-        level,
+        staffLevel: level,
         userId,
         legacy: legacyAllowed,
         error: err instanceof Error ? err.message : String(err),
@@ -171,7 +171,7 @@ const createStaffGate = ({
       shadowLog(
         `mismatch:${userId}:${level}:${legacyAllowed}`,
         "staff list mismatch",
-        { level, userId, legacy: legacyAllowed, staff },
+        { staffLevel: level, userId, legacy: legacyAllowed, staff },
       );
     }
   };
@@ -195,7 +195,7 @@ const createStaffGate = ({
       // Fail closed: an unreachable or unconfigured staff list admits no one
       log("error", "staff", "staff list check failed", {
         gate,
-        level,
+        staffLevel: level,
         userId,
         error: err instanceof Error ? err.message : String(err),
       });

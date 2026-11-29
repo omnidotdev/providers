@@ -32050,10 +32050,10 @@ var require_lib13 = __commonJS(function(exports) {
 // src/util/log.ts
 function log(level, module, message, data) {
   const entry = {
+    ...data,
     level,
     module,
     message,
-    ...data,
     timestamp: new Date().toISOString()
   };
   if (level === "error") {

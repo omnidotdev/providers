@@ -79,7 +79,8 @@ describe("createStaffGate (shadow)", () => {
       userId: "u1",
       legacy: true,
       staff: false,
-      level: "staff",
+      staffLevel: "staff",
+      level: "warn",
     });
     expect(JSON.stringify(entry)).not.toContain("@");
   });
