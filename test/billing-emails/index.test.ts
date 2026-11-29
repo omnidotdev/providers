@@ -5,6 +5,7 @@ import {
   allowanceWarningTemplate,
   creditBalanceLowTemplate,
   creditPurchaseReceiptTemplate,
+  creditsExhaustedTemplate,
   overageChargeFailedTemplate,
   paymentReceiptTemplate,
   productNameFromAppId,
@@ -63,6 +64,32 @@ describe("billing email templates", () => {
     expect(subscriptionCanceledTemplate().subject).toBe(
       "Your subscription was canceled",
     );
+  });
+
+  it("cancellation links the footer to billing when a URL is given", () => {
+    const { html } = subscriptionCanceledTemplate({
+      productName: "Fractal",
+      manageBillingUrl: "https://account.omni.dev/billing",
+    });
+    expect(html).toContain('href="https://account.omni.dev/billing"');
+    expect(html).toContain("your billing settings</a>");
+  });
+
+  it("leaves out the billing footer when no URL is known", () => {
+    const { html } = subscriptionCanceledTemplate({ productName: "Fractal" });
+    expect(html).not.toContain("billing settings");
+    expect(html).not.toContain("<a ");
+  });
+
+  it("credits-exhausted says services are paused and links to a plan", () => {
+    const { html } = creditsExhaustedTemplate({
+      productName: "Fractal",
+      manageBillingUrl: "https://account.omni.dev/billing",
+    });
+    expect(html).toContain("have been paused");
+    expect(html).toContain("Choose a plan");
+    expect(html).not.toContain("without interruption");
+    expect(html).toContain('href="https://account.omni.dev/billing"');
   });
 
   it("overage-charge-failed is action-required and names the product + amount", () => {
@@ -213,7 +240,7 @@ describe("unpaid workspace deletion template", () => {
     expect(html).toContain("Add a card for Pro");
     expect(html).toContain("Switch to Hobby");
     expect(html).toContain("detail=fractal&workspace=acme");
-    expect(html).toContain("support@omni.dev");
+    expect(html).toContain('href="mailto:support@omni.dev"');
     expect(html).toContain("restore it for 7 days");
     // No prices: the plan page shows them
     expect(html).not.toMatch(/\$\d/);

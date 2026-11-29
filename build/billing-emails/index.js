@@ -27,15 +27,15 @@ function productNameFromAppId(appId) {
   return key.split(/[-_\s]+/).filter(Boolean).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 var layout = (heading, bodyHtml, manageBillingUrl) => {
-  const footer = manageBillingUrl ? `Manage your billing any time from <a href="${manageBillingUrl}" style="color:${BRAND}">your billing settings</a>.` : "Manage your billing any time from your billing settings.";
+  const footer = manageBillingUrl ? `
+  <hr style="border:none;border-top:1px solid #eaeaea;margin:24px 0" />
+  <p style="font-size:12px;color:#9ca3af;text-align:center">
+    Manage your billing any time from <a href="${manageBillingUrl}" style="color:${BRAND}">your billing settings</a>.
+  </p>` : "";
   return `
 <div style="font-family:Assistant,Verdana,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#374151">
   <h1 style="font-size:22px;font-weight:400;text-align:center;margin:24px 0">${heading}</h1>
-  ${bodyHtml}
-  <hr style="border:none;border-top:1px solid #eaeaea;margin:24px 0" />
-  <p style="font-size:12px;color:#9ca3af;text-align:center">
-    ${footer}
-  </p>
+  ${bodyHtml}${footer}
 </div>`.trim();
 };
 var cta = (href, label) => href ? `
@@ -94,7 +94,7 @@ var subscriptionCanceledTemplate = (opts) => {
     subject: heading,
     html: layout(heading, `<p style="font-size:14px;line-height:24px;text-align:center">
       Your ${label} has been canceled ${ending}.
-    </p>`)
+    </p>`, opts?.manageBillingUrl)
   };
 };
 var spendWarningTemplate = (opts) => {
@@ -136,10 +136,11 @@ var creditsExhaustedTemplate = (opts) => {
   return {
     subject: `Your ${product}credits are used up`,
     html: layout("Your credits are used up", `<p style="font-size:14px;line-height:24px;text-align:center">
-      You've used all of your included ${product}credits for this period. Add a
-      payment method to keep your services running without interruption.
+      You've used all of your included ${product}credits for this period, so
+      metered services have been paused. They resume when your next period
+      starts, or right away when you choose a paid plan.
     </p>
-    ${cta(opts?.manageBillingUrl, "Add payment method")}`, opts?.manageBillingUrl)
+    ${cta(opts?.manageBillingUrl, "Choose a plan")}`, opts?.manageBillingUrl)
   };
 };
 var trialPausedTemplate = (opts) => {

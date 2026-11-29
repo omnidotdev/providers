@@ -55,8 +55,8 @@ export function productNameFromAppId(appId?: string): string | undefined {
 
 /**
  * Wrap body content in a minimal branded shell. When a billing-management URL is
- * known, the footer becomes a real link; otherwise it stays plain informational
- * text rather than implying a click that goes nowhere.
+ * known, the footer links to it; otherwise the footer is left out rather than
+ * telling the reader to visit a page the email cannot link to.
  */
 const layout = (
   heading: string,
@@ -64,16 +64,16 @@ const layout = (
   manageBillingUrl?: string,
 ): string => {
   const footer = manageBillingUrl
-    ? `Manage your billing any time from <a href="${manageBillingUrl}" style="color:${BRAND}">your billing settings</a>.`
-    : "Manage your billing any time from your billing settings.";
+    ? `
+  <hr style="border:none;border-top:1px solid #eaeaea;margin:24px 0" />
+  <p style="font-size:12px;color:#9ca3af;text-align:center">
+    Manage your billing any time from <a href="${manageBillingUrl}" style="color:${BRAND}">your billing settings</a>.
+  </p>`
+    : "";
   return `
 <div style="font-family:Assistant,Verdana,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#374151">
   <h1 style="font-size:22px;font-weight:400;text-align:center;margin:24px 0">${heading}</h1>
-  ${bodyHtml}
-  <hr style="border:none;border-top:1px solid #eaeaea;margin:24px 0" />
-  <p style="font-size:12px;color:#9ca3af;text-align:center">
-    ${footer}
-  </p>
+  ${bodyHtml}${footer}
 </div>`.trim();
 };
 
@@ -185,12 +185,14 @@ export const renewalReminderTemplate = (opts?: {
 
 /**
  * Sent when a subscription is canceled. States which product/plan was canceled
- * and when access ends; deliberately carries NO resubscribe CTA.
+ * and when access ends; deliberately carries NO resubscribe CTA. A billing URL
+ * only links the footer, for invoices and payment methods.
  */
 export const subscriptionCanceledTemplate = (opts?: {
   productName?: string;
   planName?: string;
   accessEndsAt?: string;
+  manageBillingUrl?: string;
 }): BillingTemplate => {
   const label = subscriptionLabel(opts?.productName, opts?.planName);
   const ending = opts?.accessEndsAt
@@ -207,6 +209,7 @@ export const subscriptionCanceledTemplate = (opts?: {
       `<p style="font-size:14px;line-height:24px;text-align:center">
       Your ${label} has been canceled ${ending}.
     </p>`,
+      opts?.manageBillingUrl,
     ),
   };
 };
@@ -274,7 +277,11 @@ export const spendLimitReachedTemplate = (opts?: {
   };
 };
 
-/** Sent when a billing account's included credits are used up. */
+/**
+ * Sent when a free account's included credits are used up and its metered
+ * services are paused. They resume when the next period starts, or right away
+ * once a paid plan's invoice is paid.
+ */
 export const creditsExhaustedTemplate = (opts?: {
   productName?: string;
   manageBillingUrl?: string;
@@ -285,10 +292,11 @@ export const creditsExhaustedTemplate = (opts?: {
     html: layout(
       "Your credits are used up",
       `<p style="font-size:14px;line-height:24px;text-align:center">
-      You've used all of your included ${product}credits for this period. Add a
-      payment method to keep your services running without interruption.
+      You've used all of your included ${product}credits for this period, so
+      metered services have been paused. They resume when your next period
+      starts, or right away when you choose a paid plan.
     </p>
-    ${cta(opts?.manageBillingUrl, "Add payment method")}`,
+    ${cta(opts?.manageBillingUrl, "Choose a plan")}`,
       opts?.manageBillingUrl,
     ),
   };

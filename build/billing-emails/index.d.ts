@@ -49,12 +49,14 @@ export declare const renewalReminderTemplate: (opts?: {
 }) => BillingTemplate;
 /**
  * Sent when a subscription is canceled. States which product/plan was canceled
- * and when access ends; deliberately carries NO resubscribe CTA.
+ * and when access ends; deliberately carries NO resubscribe CTA. A billing URL
+ * only links the footer, for invoices and payment methods.
  */
 export declare const subscriptionCanceledTemplate: (opts?: {
     productName?: string;
     planName?: string;
     accessEndsAt?: string;
+    manageBillingUrl?: string;
 }) => BillingTemplate;
 /** Sent as usage approaches the monthly hard spending cap. */
 export declare const spendWarningTemplate: (opts?: {
@@ -72,7 +74,11 @@ export declare const spendLimitReachedTemplate: (opts?: {
     productName?: string;
     manageBillingUrl?: string;
 }) => BillingTemplate;
-/** Sent when a billing account's included credits are used up. */
+/**
+ * Sent when a free account's included credits are used up and its metered
+ * services are paused. They resume when the next period starts, or right away
+ * once a paid plan's invoice is paid.
+ */
 export declare const creditsExhaustedTemplate: (opts?: {
     productName?: string;
     manageBillingUrl?: string;
