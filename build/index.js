@@ -80185,7 +80185,7 @@ var createStaffGate = ({
   };
   const isStaff = async ({
     userId,
-    legacyAllowed,
+    legacyAllowed = false,
     level = "staff"
   }) => {
     if (!enforce) {
@@ -81535,6 +81535,35 @@ class NoopEventsProvider {
   }
   async close() {}
 }
+
+// src/events/application.ts
+var applicationSubmittedSchema = {
+  type: "object",
+  required: ["product", "applicationId", "userId", "handle"],
+  properties: {
+    product: { type: "string", minLength: 1 },
+    applicationId: { type: "string", minLength: 1 },
+    userId: { type: "string", minLength: 1 },
+    handle: { type: "string", minLength: 1 },
+    email: { type: ["string", "null"] },
+    answers: { type: "object" },
+    nda: {
+      type: ["object", "null"],
+      properties: {
+        accepted: { type: ["boolean", "null"] },
+        version: { type: ["string", "null"] },
+        acceptedAt: { type: ["string", "null"] }
+      }
+    }
+  }
+};
+var applicationSubmittedSchemaV2 = {
+  ...applicationSubmittedSchema,
+  properties: {
+    ...applicationSubmittedSchema.properties,
+    identityProviderId: { type: "string", minLength: 1 }
+  }
+};
 // src/events/enrich.ts
 var eventMeta = (observer, resourceType, resourceName) => ({
   resourceType,

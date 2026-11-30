@@ -5,6 +5,8 @@ import Ajv from "ajv";
 import {
   applicationSubmittedSchema,
   applicationSubmittedSchemaRegistration,
+  applicationSubmittedSchemaRegistrations,
+  applicationSubmittedSchemaV2,
   submitApplication,
 } from "../../src/events/application";
 
@@ -98,6 +100,24 @@ describe("submitApplication", () => {
     expect(calls[0]?.data.email).toBeNull();
   });
 
+  it("carries the applicant's Gatekeeper id when given", async () => {
+    const { emit, calls } = makeEmit();
+    await submitApplication(emit, { ...base, identityProviderId: " gk_1 " });
+
+    expect(calls[0]?.data?.identityProviderId).toBe("gk_1");
+  });
+
+  it("leaves the Gatekeeper id out when unknown or blank", async () => {
+    const { emit, calls } = makeEmit();
+    await submitApplication(emit, base);
+    await submitApplication(emit, { ...base, identityProviderId: "  " });
+    await submitApplication(emit, { ...base, identityProviderId: null });
+
+    for (const call of calls) {
+      expect(call.data).not.toHaveProperty("identityProviderId");
+    }
+  });
+
   it("rejects (never throws synchronously) on a missing required identity field", async () => {
     const { emit, calls } = makeEmit();
 
@@ -172,5 +192,44 @@ describe("applicationSubmittedSchemaRegistration", () => {
       "strict",
     );
     expect(reg.enforcement).toBe("strict");
+  });
+});
+
+describe("applicationSubmittedSchemaV2", () => {
+  const ajv = new Ajv({ allErrors: true });
+  const validate = ajv.compile(applicationSubmittedSchemaV2);
+  const payload = {
+    product: "arbor",
+    applicationId: "app_1",
+    userId: "user_1",
+    handle: "octocat",
+  };
+
+  it("accepts a payload with or without the Gatekeeper id", () => {
+    expect(validate(payload)).toBe(true);
+    expect(validate({ ...payload, identityProviderId: "gk_1" })).toBe(true);
+  });
+
+  it("rejects a blank Gatekeeper id", () => {
+    expect(validate({ ...payload, identityProviderId: "" })).toBe(false);
+  });
+});
+
+describe("applicationSubmittedSchemaRegistrations", () => {
+  it("registers version 1 then a backward compatible version 2", () => {
+    const [v1, v2, ...rest] = applicationSubmittedSchemaRegistrations(
+      "crystal",
+      "omni.crystal",
+    );
+
+    expect(rest).toHaveLength(0);
+    expect(v1?.version).toBe(1);
+    expect(v1?.payloadSchema).toBe(applicationSubmittedSchema);
+    expect(v2?.name).toBe("crystal.application.submitted");
+    expect(v2?.source).toBe("omni.crystal");
+    expect(v2?.version).toBe(2);
+    expect(v2?.payloadSchema).toBe(applicationSubmittedSchemaV2);
+    expect(v2?.compatibilityMode).toBe("backward");
+    expect(v2?.enforcement).toBe("warn");
   });
 });

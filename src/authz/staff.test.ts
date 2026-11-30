@@ -48,6 +48,12 @@ describe("staffGateModeFromEnv", () => {
 });
 
 describe("createStaffGate (shadow)", () => {
+  it("treats a missing legacy decision as a deny", async () => {
+    const gate = createStaffGate({ authz: authzReturning(true), gate: "g" });
+
+    expect(await gate.isStaff({ userId: "u1" })).toBe(false);
+  });
+
   it("returns the legacy decision and checks the platform staff relation", async () => {
     const authz = authzReturning(false);
     const gate = createStaffGate({ authz, gate: "test" });
@@ -217,6 +223,16 @@ describe("createStaffGate (enforce)", () => {
       true,
     );
     expect(await no.isStaff({ userId: "u1", legacyAllowed: true })).toBe(false);
+  });
+
+  it("decides from the staff list alone when no legacy decision is given", async () => {
+    const gate = createStaffGate({
+      authz: authzReturning(true),
+      gate: "g",
+      mode: "enforce",
+    });
+
+    expect(await gate.isStaff({ userId: "u1" })).toBe(true);
   });
 
   it("fails closed when Warden is unreachable", async () => {

@@ -11194,6 +11194,7 @@ var submitApplication = (emit, submission) => {
     return Promise.reject(new Error("submitApplication: userId is required"));
   }
   const email = submission.email ?? null;
+  const identityProviderId = submission.identityProviderId?.trim();
   return emit({
     type: `${product}${SUBMITTED_TYPE_SUFFIX}`,
     subject: applicationId,
@@ -11201,6 +11202,7 @@ var submitApplication = (emit, submission) => {
       product,
       applicationId,
       userId,
+      ...identityProviderId ? { identityProviderId } : {},
       handle: resolveHandle(submission.handle, email, userId),
       email,
       answers: submission.answers ?? {},
@@ -11228,6 +11230,13 @@ var applicationSubmittedSchema = {
     }
   }
 };
+var applicationSubmittedSchemaV2 = {
+  ...applicationSubmittedSchema,
+  properties: {
+    ...applicationSubmittedSchema.properties,
+    identityProviderId: { type: "string", minLength: 1 }
+  }
+};
 var applicationSubmittedSchemaRegistration = (product, source, enforcement = "warn") => ({
   name: `${product}${SUBMITTED_TYPE_SUFFIX}`,
   source,
@@ -11236,6 +11245,18 @@ var applicationSubmittedSchemaRegistration = (product, source, enforcement = "wa
   payloadSchema: applicationSubmittedSchema,
   enforcement
 });
+var applicationSubmittedSchemaRegistrations = (product, source, enforcement = "warn") => {
+  const v1 = applicationSubmittedSchemaRegistration(product, source, enforcement);
+  return [
+    v1,
+    {
+      ...v1,
+      version: 2,
+      payloadSchema: applicationSubmittedSchemaV2,
+      compatibilityMode: "backward"
+    }
+  ];
+};
 // src/events/enrich.ts
 var eventMeta = (observer, resourceType, resourceName) => ({
   resourceType,
@@ -11344,6 +11365,8 @@ export {
   SchemaCache,
   applicationSubmittedSchema,
   applicationSubmittedSchemaRegistration,
+  applicationSubmittedSchemaRegistrations,
+  applicationSubmittedSchemaV2,
   createEventsProvider,
   eventMeta,
   registerSchemas,
