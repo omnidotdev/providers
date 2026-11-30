@@ -10,8 +10,14 @@ export interface ApplicationSubmission {
     product: string;
     /** The producer's own application row id (idempotency key with product) */
     applicationId: string;
-    /** Gatekeeper user id of the applicant */
+    /** The producer's own user id of the applicant */
     userId: string;
+    /**
+     * The applicant's Gatekeeper user id (the OIDC `sub`). Must come from the
+     * verified token or session, never from request input. Bifrost keys staff
+     * auto-approval on it, so a submission without it is never auto-approved
+     */
+    identityProviderId?: string | null;
     /** The applicant's handle; falls back to email local-part then userId */
     handle?: string | null;
     /** The applicant's email, if known */
@@ -34,6 +40,8 @@ export interface ApplicationSubmittedData {
     product: string;
     applicationId: string;
     userId: string;
+    /** Present only when the producer knows the applicant's Gatekeeper id */
+    identityProviderId?: string;
     handle: string;
     email: string | null;
     answers: Record<string, unknown>;
@@ -68,6 +76,12 @@ export declare const submitApplication: (emit: ApplicationEmitter, submission: A
  */
 export declare const applicationSubmittedSchema: Record<string, unknown>;
 /**
+ * Version 2 of the `application.submitted` payload schema: version 1 plus the
+ * optional `identityProviderId`. Optional, so it stays backward compatible with
+ * version 1 events
+ */
+export declare const applicationSubmittedSchemaV2: Record<string, unknown>;
+/**
  * Build the schema registration for a product's `application.submitted` event,
  * so every product registers the same validated `payloadSchema` rather than a
  * bare name/description with no validation.
@@ -77,3 +91,15 @@ export declare const applicationSubmittedSchema: Record<string, unknown>;
  * `"strict"` once every producer is on the shared helper.
  */
 export declare const applicationSubmittedSchemaRegistration: (product: string, source: string, enforcement?: SchemaRegistration["enforcement"]) => SchemaRegistration;
+/**
+ * Every schema registration for a product's `application.submitted` event, in
+ * order: version 1, then version 2 (adds `identityProviderId`).
+ *
+ * Vortex keeps the stored schema for an existing name and version, so the new
+ * field ships as version 2. Version 1 is registered first because Vortex only
+ * accepts a version whose predecessor exists, which keeps a fresh environment
+ * working too. Register these instead of
+ * {@link applicationSubmittedSchemaRegistration} when sending
+ * `identityProviderId`
+ */
+export declare const applicationSubmittedSchemaRegistrations: (product: string, source: string, enforcement?: SchemaRegistration["enforcement"]) => SchemaRegistration[];

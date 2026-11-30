@@ -20,7 +20,7 @@ type EventsProviderConfig = ({
  * @throws When required config is missing for the chosen variant
  */
 declare const createEventsProvider: (config: EventsProviderConfig) => EventsProvider;
-export { applicationSubmittedSchema, applicationSubmittedSchemaRegistration, submitApplication, } from "./application";
+export { applicationSubmittedSchema, applicationSubmittedSchemaRegistration, applicationSubmittedSchemaRegistrations, applicationSubmittedSchemaV2, submitApplication, } from "./application";
 export { EventBuffer } from "./buffer";
 export { eventMeta } from "./enrich";
 export { registerSchemas } from "./helpers";

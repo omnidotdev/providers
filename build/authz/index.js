@@ -474,7 +474,7 @@ var createStaffGate = ({
   };
   const isStaff = async ({
     userId,
-    legacyAllowed,
+    legacyAllowed = false,
     level = "staff"
   }) => {
     if (!enforce) {

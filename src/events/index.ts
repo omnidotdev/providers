@@ -68,6 +68,8 @@ const createEventsProvider = (config: EventsProviderConfig): EventsProvider => {
 export {
   applicationSubmittedSchema,
   applicationSubmittedSchemaRegistration,
+  applicationSubmittedSchemaRegistrations,
+  applicationSubmittedSchemaV2,
   submitApplication,
 } from "./application";
 export { EventBuffer } from "./buffer";

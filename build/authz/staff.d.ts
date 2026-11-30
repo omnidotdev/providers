@@ -43,10 +43,11 @@ type StaffCheckInput = {
      */
     userId: string | null | undefined;
     /**
-     * The gate's legacy decision (today's rule). Returned as-is in shadow mode
-     * and compared against the staff list
+     * The gate's legacy decision (its pre-staff-list rule). Returned as-is in
+     * shadow mode and compared against the staff list. Ignored in enforce mode;
+     * a gate that has retired its legacy rule omits it (defaults to false)
      */
-    legacyAllowed: boolean;
+    legacyAllowed?: boolean;
     /** Defaults to `staff` */
     level?: StaffLevel;
 };
