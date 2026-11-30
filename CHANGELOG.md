@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.17.2
+
+### Patch Changes
+
+- [#135](https://github.com/omnidotdev/providers/pull/135) [`3afbc88`](https://github.com/omnidotdev/providers/commit/3afbc88e4eb9e014ce96230a250416231b30ffcb) Thanks [@coopbri](https://github.com/coopbri)! - Importing `@omnidotdev/providers/auth` no longer requires better-auth: `redactSessionToken` loads it on first use, so services that do not use better-auth can import the auth entry without crashing. better-auth stays an optional peer dependency.
+
 ## 0.17.1
 
 ### Patch Changes
