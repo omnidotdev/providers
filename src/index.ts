@@ -243,6 +243,7 @@ export type {
 export type {
   EmailAttachment,
   EmailParams,
+  EmailRecipientResult,
   EmailResult,
   NoopNotificationProviderConfig,
   NotificationProvider,

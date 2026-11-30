@@ -376,6 +376,206 @@ describe("HeraldNotificationProvider attachments", () => {
   });
 });
 
+describe("HeraldNotificationProvider categories", () => {
+  /** Stub fetch with one JSON answer per call, capturing the request bodies */
+  const stubAnswers = (
+    answers: Array<{ status: number; json: Record<string, unknown> }>,
+  ): { bodies: Array<Record<string, unknown>> } => {
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = mock(
+      async (_url: string | URL | Request, init?: RequestInit) => {
+        bodies.push(JSON.parse(init?.body as string));
+        const answer = answers[Math.min(bodies.length, answers.length) - 1];
+        return new Response(JSON.stringify(answer?.json ?? {}), {
+          status: answer?.status ?? 500,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    ) as unknown as typeof fetch;
+
+    return { bodies };
+  };
+
+  const ALERT = {
+    subject: "api is crashing",
+    body: '<p>Crashing</p><a href="{{unsubscribeUrl}}">Turn off service alerts</a>',
+    html: true,
+    category: "fractal.service-alerts",
+  };
+
+  it("passes the category through and surfaces the recipient's unsubscribe link", async () => {
+    const { bodies } = stubAnswers([
+      {
+        status: 200,
+        json: {
+          id: "m_cat",
+          status: "queued",
+          unsubscribeUrl: "https://track.example.com/p/abc.def",
+        },
+      },
+    ]);
+
+    const result = await makeProvider().sendEmail({
+      ...ALERT,
+      to: "Owner <owner@example.com>",
+    });
+
+    expect(bodies[0]?.category).toBe("fractal.service-alerts");
+    // the tag goes to Herald as written; Herald fills it per recipient
+    expect(bodies[0]?.html).toContain('href="{{unsubscribeUrl}}"');
+    expect(result).toEqual({
+      success: true,
+      messageId: "m_cat",
+      unsubscribeUrl: "https://track.example.com/p/abc.def",
+      recipients: [
+        {
+          to: "owner@example.com",
+          status: "sent",
+          messageId: "m_cat",
+          unsubscribeUrl: "https://track.example.com/p/abc.def",
+        },
+      ],
+    });
+  });
+
+  it("reports a recipient who unsubscribed as skipped, not as a failure", async () => {
+    stubAnswers([
+      {
+        status: 200,
+        json: { id: null, status: "skipped", reason: "category_unsubscribed" },
+      },
+    ]);
+
+    const result = await makeProvider().sendEmail({
+      ...ALERT,
+      to: "owner@example.com",
+    });
+
+    expect(result).toEqual({
+      success: true,
+      messageId: undefined,
+      skipped: true,
+      recipients: [
+        {
+          to: "owner@example.com",
+          status: "skipped",
+          reason: "category_unsubscribed",
+        },
+      ],
+    });
+  });
+
+  it("skips the opted-out recipient of a multi-recipient send and still sends the others", async () => {
+    const { bodies } = stubAnswers([
+      {
+        status: 200,
+        json: { id: null, status: "skipped", reason: "category_unsubscribed" },
+      },
+      {
+        status: 200,
+        json: {
+          id: "m_admin",
+          status: "queued",
+          unsubscribeUrl: "https://track.example.com/p/admin.sig",
+        },
+      },
+    ]);
+
+    const result = await makeProvider().sendEmail({
+      ...ALERT,
+      to: ["owner@example.com", "admin@example.com"],
+    });
+
+    expect(bodies).toHaveLength(2);
+    expect(bodies.every((body) => body.category === ALERT.category)).toBe(true);
+    expect(result.success).toBe(true);
+    expect(result.skipped).toBeUndefined();
+    expect(result.messageId).toBe("m_admin");
+    // several recipients have several links: read each one from `recipients`
+    expect(result.unsubscribeUrl).toBeUndefined();
+    expect(result.recipients).toEqual([
+      {
+        to: "owner@example.com",
+        status: "skipped",
+        reason: "category_unsubscribed",
+      },
+      {
+        to: "admin@example.com",
+        status: "sent",
+        messageId: "m_admin",
+        unsubscribeUrl: "https://track.example.com/p/admin.sig",
+      },
+    ]);
+  });
+
+  it("leaves an uncategorized send exactly as before", async () => {
+    const { bodies } = stubAnswers([
+      { status: 200, json: { id: "m_plain", status: "queued" } },
+    ]);
+
+    const result = await makeProvider().sendEmail({
+      to: "user@example.com",
+      subject: "Hello",
+      body: "<p>Hi</p>",
+      html: true,
+    });
+
+    expect(result).toEqual({ success: true, messageId: "m_plain" });
+    expect(bodies[0]).not.toHaveProperty("category");
+  });
+
+  it("returns Herald's refusal of a categorized send with cc without retrying", async () => {
+    const { bodies } = stubAnswers([
+      {
+        status: 422,
+        json: {
+          error:
+            "A categorized send goes to one recipient, so it can't have cc or bcc: each person gets their own unsubscribe link",
+          code: "invalid_category",
+        },
+      },
+    ]);
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const result = await makeProvider().sendEmail({
+        ...ALERT,
+        to: "owner@example.com",
+        cc: ["admin@example.com"],
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("422");
+      expect(result.error).toContain("can't have cc or bcc");
+      expect(bodies).toHaveLength(1);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("warns when Herald sent a categorized email without applying the category", async () => {
+    stubAnswers([{ status: 200, json: { id: "m_old", status: "queued" } }]);
+    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      const result = await makeProvider().sendEmail({
+        ...ALERT,
+        to: "owner@example.com",
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.unsubscribeUrl).toBeUndefined();
+      const warned = JSON.stringify(warnSpy.mock.calls);
+      expect(warned).toContain("email category not applied");
+      expect(warned).toContain("m_old");
+      // never the recipient's address
+      expect(warned).not.toContain("owner@example.com");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+});
+
 describe("HeraldNotificationProvider.sendEmailBatch", () => {
   it("maps each param to a send result", async () => {
     stubFetch(200, { id: "m_b", status: "queued" });

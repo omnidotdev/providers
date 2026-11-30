@@ -4,6 +4,7 @@ import { log } from "../util/log";
 import type {
   EmailAttachment,
   EmailParams,
+  EmailRecipientResult,
   EmailResult,
   NotificationProvider,
 } from "./interface";
@@ -67,6 +68,41 @@ type HeraldMessageBody = {
   replyTo?: string;
   headers?: Record<string, string>;
   attachments?: HeraldAttachment[];
+  category?: string;
+};
+
+/** Answer from the Herald `POST /messages` endpoint. */
+type HeraldSendResponse = {
+  /** Message id; null when the send was skipped */
+  id?: string | null;
+  /** `queued`, `scheduled`, or `skipped` */
+  status?: string;
+  /** Why a send was skipped, e.g. `category_unsubscribed` */
+  reason?: string;
+  /** A categorized send's one-click unsubscribe link for its recipient */
+  unsubscribeUrl?: string;
+};
+
+/**
+ * The extra result fields of a categorized send: every recipient's outcome,
+ * whether all of them were skipped, and the unsubscribe link of a single sent
+ * recipient
+ */
+const categorizedResult = (
+  outcomes: EmailRecipientResult[],
+): Pick<EmailResult, "recipients" | "skipped" | "unsubscribeUrl"> => {
+  const [only] = outcomes;
+
+  return {
+    recipients: outcomes,
+    ...(outcomes.length > 0 &&
+    outcomes.every((outcome) => outcome.status === "skipped")
+      ? { skipped: true }
+      : {}),
+    ...(outcomes.length === 1 && only?.unsubscribeUrl
+      ? { unsubscribeUrl: only.unsubscribeUrl }
+      : {}),
+  };
 };
 
 /**
@@ -130,6 +166,10 @@ class HeraldNotificationProvider implements NotificationProvider {
       const recipients = Array.isArray(params.to) ? params.to : [params.to];
 
       let lastMessageId: string | undefined;
+      // Each recipient's outcome, reported for a categorized send: Herald
+      // skips a recipient who unsubscribed from the category and mints each
+      // recipient's own unsubscribe link
+      const outcomes: EmailRecipientResult[] = [];
 
       // Encode once, not per recipient: every recipient receives the same files
       const attachments = params.attachments?.length
@@ -137,8 +177,9 @@ class HeraldNotificationProvider implements NotificationProvider {
         : undefined;
 
       for (const [index, recipient] of recipients.entries()) {
+        const to = toBareEmail(recipient);
         const body: HeraldMessageBody = {
-          to: toBareEmail(recipient),
+          to,
           // Pass `from` through so a `Name <email>` display name survives to the
           // From header; Herald parses the bare address for the envelope itself
           from: params.from ?? this.config.defaultFrom,
@@ -163,21 +204,71 @@ class HeraldNotificationProvider implements NotificationProvider {
           ...(index === 0 && params.bcc?.length
             ? { bcc: params.bcc.map(toBareEmail) }
             : {}),
+          ...(params.category !== undefined
+            ? { category: params.category }
+            : {}),
         };
 
-        lastMessageId = await this.circuitBreaker.execute(async () =>
+        const sent = await this.circuitBreaker.execute(async () =>
           this.#postWithRetry(body),
         );
+
+        // A recipient who unsubscribed from the category: Herald sent nothing,
+        // which is the intended outcome, not a failure
+        if (sent.status === "skipped") {
+          outcomes.push({
+            to,
+            status: "skipped",
+            ...(sent.reason ? { reason: sent.reason } : {}),
+          });
+          continue;
+        }
+
+        lastMessageId = sent.id ?? undefined;
+        outcomes.push({
+          to,
+          status: "sent",
+          ...(lastMessageId ? { messageId: lastMessageId } : {}),
+          ...(sent.unsubscribeUrl
+            ? { unsubscribeUrl: sent.unsubscribeUrl }
+            : {}),
+        });
+
+        // A Herald without categories drops the field and sends the body with
+        // its `{{unsubscribeUrl}}` tag unfilled, so say so loudly
+        if (params.category !== undefined && !sent.unsubscribeUrl)
+          log("warn", "notifications", "email category not applied", {
+            messageId: lastMessageId,
+            category: params.category,
+          });
       }
+
+      const skippedCount = outcomes.filter(
+        (outcome) => outcome.status === "skipped",
+      ).length;
 
       // Never log recipient addresses (PII): the count and Herald's message id
       // are enough to correlate a send with Herald's own delivery records
-      log("info", "notifications", "email sent", {
-        messageId: lastMessageId,
-        recipientCount: recipients.length,
-      });
+      log(
+        "info",
+        "notifications",
+        recipients.length > 0 && skippedCount === recipients.length
+          ? "email skipped"
+          : "email sent",
+        {
+          messageId: lastMessageId,
+          recipientCount: recipients.length,
+          ...(params.category !== undefined
+            ? { category: params.category, skippedCount }
+            : {}),
+        },
+      );
 
-      return { success: true, messageId: lastMessageId };
+      return {
+        success: true,
+        messageId: lastMessageId,
+        ...(params.category !== undefined ? categorizedResult(outcomes) : {}),
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown error";
 
@@ -210,7 +301,7 @@ class HeraldNotificationProvider implements NotificationProvider {
    * circuit breaker wraps this, so a fully-exhausted retry counts as one
    * failure toward opening the circuit.
    */
-  async #postWithRetry(body: HeraldMessageBody): Promise<string | undefined> {
+  async #postWithRetry(body: HeraldMessageBody): Promise<HeraldSendResponse> {
     const maxRetries = this.config.maxRetries ?? DEFAULT_MAX_RETRIES;
     const baseDelay =
       this.config.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS;
@@ -233,10 +324,10 @@ class HeraldNotificationProvider implements NotificationProvider {
 
   /**
    * POST a single message to Herald.
-   * @returns The Herald-assigned message id
+   * @returns Herald's answer: the message id and status, or a skip
    * @throws {HeraldHttpError} When Herald responds with a non-2xx status
    */
-  async #postMessage(body: HeraldMessageBody): Promise<string | undefined> {
+  async #postMessage(body: HeraldMessageBody): Promise<HeraldSendResponse> {
     const response = await fetch(`${this.config.apiUrl}/messages`, {
       method: "POST",
       headers: {
@@ -258,9 +349,7 @@ class HeraldNotificationProvider implements NotificationProvider {
       );
     }
 
-    const data = (await response.json()) as { id?: string };
-
-    return data.id;
+    return (await response.json()) as HeraldSendResponse;
   }
 }
 
