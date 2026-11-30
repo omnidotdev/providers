@@ -41,6 +41,34 @@ type EmailParams = {
     text?: string;
     /** Files to attach; every recipient of a multi-recipient send receives them */
     attachments?: EmailAttachment[];
+    /**
+     * Category of this email, an id the sending workspace picks for one kind of
+     * email (e.g. `fractal.service-alerts`): 1 to 64 lowercase letters, digits,
+     * dots, dashes, or underscores. Herald skips a recipient who unsubscribed
+     * from the category, adds one-click unsubscribe headers for it, and puts
+     * each recipient's own unsubscribe link in a link whose whole quoted
+     * `href` is `{{unsubscribeUrl}}`, or in a plain-text body where the
+     * placeholder stands alone; elsewhere it is left as written, and a body
+     * without such a link gets one added at the end. Every recipient gets a separate message, so
+     * a categorized send cannot have `cc` or `bcc`. Omit for an ordinary send
+     */
+    category?: string;
+};
+/** What happened to one recipient of a categorized send */
+type EmailRecipientResult = {
+    /** The recipient's bare address, as sent */
+    to: string;
+    /**
+     * `sent` when Herald accepted the message, `skipped` when it sent nothing
+     * because the recipient unsubscribed from the category
+     */
+    status: "sent" | "skipped";
+    /** Provider-assigned message ID, when sent */
+    messageId?: string;
+    /** Why the recipient was skipped, e.g. `category_unsubscribed` */
+    reason?: string;
+    /** The recipient's one-click unsubscribe link for the category, when sent */
+    unsubscribeUrl?: string;
 };
 /** Result of a send email operation */
 type EmailResult = {
@@ -50,6 +78,19 @@ type EmailResult = {
     messageId?: string;
     /** Error message if sending failed */
     error?: string;
+    /**
+     * Categorized sends only: the recipient's unsubscribe link, when the send
+     * had a single recipient and it was sent
+     */
+    unsubscribeUrl?: string;
+    /**
+     * Categorized sends only: true when nothing was sent because every
+     * recipient unsubscribed from the category. Not a failure: `success` stays
+     * true, so the send is not retried
+     */
+    skipped?: boolean;
+    /** Categorized sends only: each recipient's outcome, in `to` order */
+    recipients?: EmailRecipientResult[];
 };
 /**
  * Notification provider interface.
@@ -75,4 +116,4 @@ interface NotificationProvider {
     /** Close the provider connection (if stateful) */
     close?(): Promise<void>;
 }
-export type { EmailAttachment, EmailParams, EmailResult, NotificationProvider };
+export type { EmailAttachment, EmailParams, EmailRecipientResult, EmailResult, NotificationProvider, };

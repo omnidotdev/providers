@@ -82025,6 +82025,14 @@ class HeraldHttpError extends Error {
 var DEFAULT_MAX_RETRIES2 = 2;
 var DEFAULT_RETRY_BASE_DELAY_MS = 200;
 var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var categorizedResult = (outcomes) => {
+  const [only] = outcomes;
+  return {
+    recipients: outcomes,
+    ...outcomes.length > 0 && outcomes.every((outcome) => outcome.status === "skipped") ? { skipped: true } : {},
+    ...outcomes.length === 1 && only?.unsubscribeUrl ? { unsubscribeUrl: only.unsubscribeUrl } : {}
+  };
+};
 var toHeraldAttachments = (attachments) => attachments.map((attachment) => ({
   filename: attachment.filename,
   content: typeof attachment.content === "string" ? attachment.content : Buffer.from(attachment.content.buffer, attachment.content.byteOffset, attachment.content.byteLength).toString("base64"),
@@ -82051,10 +82059,12 @@ class HeraldNotificationProvider {
     try {
       const recipients = Array.isArray(params.to) ? params.to : [params.to];
       let lastMessageId;
+      const outcomes = [];
       const attachments = params.attachments?.length ? toHeraldAttachments(params.attachments) : undefined;
       for (const [index, recipient] of recipients.entries()) {
+        const to = toBareEmail(recipient);
         const body = {
-          to: toBareEmail(recipient),
+          to,
           from: params.from ?? this.config.defaultFrom,
           subject: params.subject,
           html: params.body,
@@ -82063,15 +82073,42 @@ class HeraldNotificationProvider {
           ...params.headers ? { headers: params.headers } : {},
           ...attachments ? { attachments } : {},
           ...index === 0 && params.cc?.length ? { cc: params.cc.map(toBareEmail) } : {},
-          ...index === 0 && params.bcc?.length ? { bcc: params.bcc.map(toBareEmail) } : {}
+          ...index === 0 && params.bcc?.length ? { bcc: params.bcc.map(toBareEmail) } : {},
+          ...params.category !== undefined ? { category: params.category } : {}
         };
-        lastMessageId = await this.circuitBreaker.execute(async () => this.#postWithRetry(body));
+        const sent = await this.circuitBreaker.execute(async () => this.#postWithRetry(body));
+        if (sent.status === "skipped") {
+          outcomes.push({
+            to,
+            status: "skipped",
+            ...sent.reason ? { reason: sent.reason } : {}
+          });
+          continue;
+        }
+        lastMessageId = sent.id ?? undefined;
+        outcomes.push({
+          to,
+          status: "sent",
+          ...lastMessageId ? { messageId: lastMessageId } : {},
+          ...sent.unsubscribeUrl ? { unsubscribeUrl: sent.unsubscribeUrl } : {}
+        });
+        if (params.category !== undefined && !sent.unsubscribeUrl)
+          log("warn", "notifications", "email category not applied", {
+            messageId: lastMessageId,
+            category: params.category
+          });
       }
-      log("info", "notifications", "email sent", {
+      const skippedCount = outcomes.filter((outcome) => outcome.status === "skipped").length;
+      log("info", "notifications", recipients.length > 0 && skippedCount === recipients.length ? "email skipped" : "email sent", {
         messageId: lastMessageId,
-        recipientCount: recipients.length
+        recipientCount: recipients.length,
+        ...params.category !== undefined ? { category: params.category, skippedCount } : {}
       });
-      return { success: true, messageId: lastMessageId };
+      return {
+        success: true,
+        messageId: lastMessageId,
+        ...params.category !== undefined ? categorizedResult(outcomes) : {}
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown error";
       log("error", "notifications", "email send failed", {
@@ -82119,8 +82156,7 @@ class HeraldNotificationProvider {
       });
       throw new HeraldHttpError(`Herald responded ${response.status}${detail ? `: ${detail}` : ""}`, response.status);
     }
-    const data = await response.json();
-    return data.id;
+    return await response.json();
   }
 }
 

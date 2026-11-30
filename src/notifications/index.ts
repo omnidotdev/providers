@@ -59,6 +59,7 @@ export type { HeraldNotificationProviderConfig } from "./herald";
 export type {
   EmailAttachment,
   EmailParams,
+  EmailRecipientResult,
   EmailResult,
   NotificationProvider,
 } from "./interface";
