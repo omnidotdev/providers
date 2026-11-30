@@ -47,7 +47,7 @@ describe("createSynapseClient.messages", () => {
     const client = createSynapseClient({
       baseUrl: "https://gateway.synapse.example.com/",
       apiKey: "server-key",
-      model: "anthropic/claude-sonnet-4-5-20250929",
+      model: "anthropic/claude-sonnet-5-5",
       fetchImpl,
     });
 
@@ -67,7 +67,7 @@ describe("createSynapseClient.messages", () => {
     expect(headers["anthropic-version"]).toBe("2023-06-01");
     const payload = JSON.parse(init.body as string);
     expect(payload).toMatchObject({
-      model: "anthropic/claude-sonnet-4-5-20250929",
+      model: "anthropic/claude-sonnet-5-5",
       max_tokens: 2048,
       system: "sys",
       messages: [{ role: "user", content: "hi" }],

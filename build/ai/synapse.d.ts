@@ -135,7 +135,11 @@ export interface SynapseClientConfig {
     baseUrl: string;
     /** Default (managed/server) key, used when a call carries no per-request key. */
     apiKey?: string;
-    /** Model id passed through to Synapse (provider-prefixed, e.g. anthropic/claude-sonnet-4-5-20250929). */
+    /**
+     * Model id passed through to Synapse (provider-prefixed, e.g.
+     * anthropic/claude-sonnet-5-5, which replaces the retired Sonnet 4.5 per
+     * https://platform.claude.com/docs/en/about-claude/model-deprecations)
+     */
     model: string;
     /** Rate for the active model, used to estimate cost when Synapse does not report one. */
     rate?: SynapseModelRate;
