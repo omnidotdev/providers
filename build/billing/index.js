@@ -601,6 +601,19 @@ var createEntitlementCapResolver = ({
 };
 var createStaticCapResolver = (capCredits) => async () => capCredits;
 // src/billing/helpers.ts
+var parseLimit = (value) => {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && (value >= 0 || value === -1) ? value : null;
+  }
+  if (typeof value !== "string")
+    return null;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "")
+    return null;
+  if (normalized === "unlimited")
+    return -1;
+  return parseLimit(Number(normalized));
+};
 var isWithinLimit = (entitlements, featureKey, currentCount, defaultLimits) => {
   if (!entitlements) {
     const freeLimit = defaultLimits?.[featureKey]?.free;
@@ -609,11 +622,9 @@ var isWithinLimit = (entitlements, featureKey, currentCount, defaultLimits) => {
     return currentCount < freeLimit;
   }
   const entitlement = entitlements.entitlements.find((e) => e.featureKey === featureKey);
-  if (entitlement?.value != null && entitlement.value !== "") {
-    const limit = Number(entitlement.value);
-    if (limit === -1 || Number.isNaN(limit))
-      return true;
-    return currentCount < limit;
+  const explicit = parseLimit(entitlement?.value);
+  if (explicit !== null) {
+    return explicit === -1 || currentCount < explicit;
   }
   if (defaultLimits) {
     const tierEntitlement = entitlements.entitlements.find((e) => e.featureKey === "tier");

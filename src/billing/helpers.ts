@@ -1,4 +1,4 @@
-import type { EntitlementsResponse } from "./interface";
+import type { EntitlementValue, EntitlementsResponse } from "./interface";
 
 /**
  * Check if a current count is within an entitlement limit.
@@ -11,6 +11,24 @@ import type { EntitlementsResponse } from "./interface";
  * @param defaultLimits - Product-specific default limits by tier
  * @returns true if within limit, false if over limit
  */
+/**
+ * An explicit entitlement limit: a non-negative number, or -1 for unlimited
+ * (the number -1, or the string "-1" or "unlimited"). Null when the value is
+ * absent or is not a limit
+ */
+const parseLimit = (value: EntitlementValue | undefined): number | null => {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && (value >= 0 || value === -1)
+      ? value
+      : null;
+  }
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "") return null;
+  if (normalized === "unlimited") return -1;
+  return parseLimit(Number(normalized));
+};
+
 const isWithinLimit = (
   entitlements: EntitlementsResponse | null,
   featureKey: string,
@@ -29,14 +47,12 @@ const isWithinLimit = (
     (e) => e.featureKey === featureKey,
   );
 
-  // Aether sends limits as JSON numbers, so an explicit 0 is a real cap
-  if (entitlement?.value != null && entitlement.value !== "") {
-    const limit = Number(entitlement.value);
-
-    // -1 or "unlimited" means no limit
-    if (limit === -1 || Number.isNaN(limit)) return true;
-
-    return currentCount < limit;
+  // Aether sends limits as JSON numbers, so an explicit 0 is a real cap. A
+  // value that is not a limit (garbled, negative, a boolean) never lifts the
+  // cap: it falls through to the tier default below
+  const explicit = parseLimit(entitlement?.value);
+  if (explicit !== null) {
+    return explicit === -1 || currentCount < explicit;
   }
 
   // No specific entitlement found — look up tier-based default
