@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { syncBrandKit } from "./index";
 
-const base = "https://catalog-assets.media.omni.dev/logos/runa/v1";
+const base = "https://catalog-assets.fractalusercontent.com/logos/runa/v1";
 const logo = (version: string, svg = true) => ({
   version,
   ...(svg ? { svg: `${base}/mark.svg` } : {}),
