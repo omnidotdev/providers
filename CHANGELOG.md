@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.14.0
+
+### Minor Changes
+
+- [#125](https://github.com/omnidotdev/providers/pull/125) [`7861777`](https://github.com/omnidotdev/providers/commit/7861777c2fcf22ab1925a253b50a54e7bbc3c0eb) Thanks [@coopbri](https://github.com/coopbri)! - `createStaffGate` now checks its configuration when it is created. A gate with no `authz` provider and no `apiUrl` or a blank `serviceKey` logs a `staff list not configured` error once (naming the missing settings, never their values) and, in enforce mode, throws so the service fails to start instead of denying every staff check. Shadow gates keep the legacy decision. Gates expose a new `configured` flag
+
 ## 0.13.3
 
 ### Patch Changes
