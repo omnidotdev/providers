@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.16.0
+
+### Minor Changes
+
+- [#129](https://github.com/omnidotdev/providers/pull/129) [`1059f05`](https://github.com/omnidotdev/providers/commit/1059f0520003b7afc05ea0da55e06d065e576076) Thanks [@coopbri](https://github.com/coopbri)! - `submitApplication` now carries the applicant's Gatekeeper id as `identityProviderId` when you pass it, so Bifrost can auto-approve Omni staff applications. Register `applicationSubmittedSchemaRegistrations` (version 1 plus a backward compatible version 2 that accepts the field) to validate it. Staff gates in enforce mode no longer need a legacy decision: `legacyAllowed` is optional and defaults to false, so an enforcing gate calls `isStaff({ userId })` (a shadow-mode gate that omits it denies everyone).
+
 ## 0.15.0
 
 ### Minor Changes
