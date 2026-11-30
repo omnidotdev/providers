@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.15.0
+
+### Minor Changes
+
+- [#127](https://github.com/omnidotdev/providers/pull/127) [`a312e0e`](https://github.com/omnidotdev/providers/commit/a312e0eb62f8254eb165a87a074401685d3ce0c1) Thanks [@coopbri](https://github.com/coopbri)! - Add product logos to the public catalog. `PublicProduct.logo` carries each product's logo kit (vector mark, PNG sizes, favicon, app icons; fall back to the emoji `icon` when absent), and the new `@omnidotdev/providers/brand-sync` entry's `syncBrandKit(productId)` pulls a product's kit into its repo (`public/brand/`) so apps never keep their own logo copies, and `toBrandTokens(product)` turns a catalog product into a W3C design-token brand kit (brand color plus logo kit) for tools like Aura
+
 ## 0.14.0
 
 ### Minor Changes
