@@ -200,6 +200,7 @@ export type {
 export type { OmniSocial } from "./brand";
 export type {
   FetchPublicCatalogOptions,
+  ProductLogo,
   PublicBundle,
   PublicCatalog,
   PublicConnection,

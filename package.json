@@ -60,6 +60,10 @@
       "import": "./build/brand/index.js",
       "types": "./build/brand/index.d.ts"
     },
+    "./brand-sync": {
+      "import": "./build/brand-sync/index.js",
+      "types": "./build/brand-sync/index.d.ts"
+    },
     "./catalog": {
       "import": "./build/catalog/index.js",
       "types": "./build/catalog/index.d.ts"

@@ -19,7 +19,7 @@ export type { AuthCache, AuthCacheConfig, BetterAuthApi, CachedAuthData, EnsureF
 export type { AuthzProvider, AuthzProviderConfig, AuthzTuple, PermissionCheck, PermissionCheckResult, StaffCheckInput, StaffGate, StaffGateConfig, StaffGateMode, StaffLevel, TupleSyncResult, WardenAuthzProviderConfig, WardenRelation, WardenResourceType, } from "./authz";
 export type { AccountCredit, AccountCreditDisplay, AetherBillingProviderConfig, AlertEventsProvider, BillingProvider, BillingProviderConfig, CapResolver, CheckoutParams, CheckoutWithWorkspaceParams, CheckoutWithWorkspaceResponse, Entitlement, EntitlementCapResolverConfig, EntitlementsResponse, EntitlementsResult, NoopBillingProviderConfig, Price, Product, Recurring, SafePaymentWriteOptions, ScopeProbeResult, SpendBreaker, Subscription, } from "./billing";
 export type { OmniSocial } from "./brand";
-export type { FetchPublicCatalogOptions, PublicBundle, PublicCatalog, PublicConnection, PublicProduct, PublicRealm, } from "./catalog";
+export type { FetchPublicCatalogOptions, ProductLogo, PublicBundle, PublicCatalog, PublicConnection, PublicProduct, PublicRealm, } from "./catalog";
 export type { EmitResult, EventActor, EventInput, EventsProvider, EventsProviderConfig, EventsProviderStatus, HttpEventsProviderConfig, IggyEventsProviderConfig, NoopEventsProviderConfig, RegisteredSchema, SchemaRegistration, SubscriptionCreated, SubscriptionInput, } from "./events";
 export type { FlagContext, FlagProvider, FlagProviderConfig, NoopFlagProviderConfig, UnleashFlagProviderConfig, } from "./flags";
 export type { ModerationResult, Moderator, ModeratorConfig, } from "./moderation";

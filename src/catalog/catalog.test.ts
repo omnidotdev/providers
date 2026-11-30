@@ -19,6 +19,23 @@ const sampleData = {
         slug: "runa",
         name: "Runa",
         realm: { slug: "core" },
+        logo: {
+          version: "abc123def456",
+          svg: "https://catalog-assets.media.omni.dev/logos/runa/abc123def456/mark.svg",
+          png: {
+            "64": "https://catalog-assets.media.omni.dev/logos/runa/abc123def456/mark-64.png",
+            "128": "https://catalog-assets.media.omni.dev/logos/runa/abc123def456/mark-128.png",
+            "256": "https://catalog-assets.media.omni.dev/logos/runa/abc123def456/mark-256.png",
+            "512": "https://catalog-assets.media.omni.dev/logos/runa/abc123def456/mark-512.png",
+          },
+          favicon: "https://catalog-assets.media.omni.dev/logos/runa/abc123def456/favicon.ico",
+          appleTouchIcon:
+            "https://catalog-assets.media.omni.dev/logos/runa/abc123def456/apple-touch-icon.png",
+          pwa: {
+            "192": "https://catalog-assets.media.omni.dev/logos/runa/abc123def456/icon-192.png",
+            "512": "https://catalog-assets.media.omni.dev/logos/runa/abc123def456/icon-512.png",
+          },
+        },
         releaseDate: "2025-12-21",
         status: "active",
         productDeploymentMethods: {
@@ -71,6 +88,15 @@ describe("normalizePublicCatalog", () => {
     const orin = catalog.products.find((p) => p.id === "orin");
     expect(orin?.realm).toBeNull();
     expect(orin?.status).toBe("coming_soon");
+  });
+
+  test("carries the logo kit, and leaves it absent for logo-less products", () => {
+    expect(PUBLIC_CATALOG_QUERY).toContain("brand logo");
+    const runa = catalog.products.find((p) => p.id === "runa");
+    expect(runa?.logo?.svg).toMatch(/^https:\/\/.+\/mark\.svg$/);
+    expect(runa?.logo?.png["512"]).toMatch(/mark-512\.png$/);
+    const orin = catalog.products.find((p) => p.id === "orin");
+    expect(orin?.logo).toBeUndefined();
   });
 
   test("drops realms with no product", () => {

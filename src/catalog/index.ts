@@ -20,7 +20,7 @@ export const PUBLIC_CATALOG_QUERY = `{
   realms(first: 100) { nodes { slug name icon tagline description } }
   products(first: 200) {
     nodes {
-      slug name icon description tagline websiteUrl docsUrl repoUrl license brand
+      slug name icon description tagline websiteUrl docsUrl repoUrl license brand logo
       selfHostable releaseDate status realm { slug }
       productDeploymentMethods { nodes { deploymentMethod { slug } } }
     }
@@ -67,6 +67,27 @@ export interface ProductBrand {
   primary: ColorToken;
 }
 
+/**
+ * A product's generated logo kit. Every value is an absolute, content-hashed
+ * URL (a changed logo gets new URLs), so the files are safe to cache forever.
+ */
+export interface ProductLogo {
+  /** Content hash of the logo master; changes whenever the logo changes. */
+  version: string;
+  /** Vector mark in the brand color (absent when the master is raster). */
+  svg?: string;
+  /** Single-color vector mark, when one exists. */
+  mono?: string;
+  /** Transparent PNG renders of the mark, keyed by pixel size. */
+  png: Record<"64" | "128" | "256" | "512", string>;
+  /** Multi-size favicon (16, 32, 48). */
+  favicon: string;
+  /** 180px icon on a white tile for iOS home screens. */
+  appleTouchIcon: string;
+  /** PWA manifest icons, keyed by pixel size. */
+  pwa: Record<"192" | "512", string>;
+}
+
 export interface PublicProduct {
   id: string;
   name: string;
@@ -81,6 +102,8 @@ export interface PublicProduct {
   license?: string;
   /** W3C design-token brand palette, absent until the product authors one. */
   brand?: ProductBrand;
+  /** Logo kit, absent until the product has a logo (fall back to `icon`). */
+  logo?: ProductLogo;
   selfHostable?: boolean;
   /** ISO release date. Absent means the product has not launched yet. */
   releaseDate?: string;
@@ -139,6 +162,7 @@ interface CatalogGqlData {
     repoUrl?: string | null;
     license?: string | null;
     brand?: ProductBrand | null;
+    logo?: ProductLogo | null;
     selfHostable?: boolean | null;
     releaseDate?: string | null;
     status?: string | null;
@@ -183,6 +207,7 @@ export const normalizePublicCatalog = (data: CatalogGqlData): PublicCatalog => {
     repoUrl: p.repoUrl ?? undefined,
     license: p.license ?? undefined,
     brand: p.brand ?? undefined,
+    logo: p.logo ?? undefined,
     selfHostable: p.selfHostable ?? undefined,
     releaseDate: p.releaseDate ?? undefined,
     status: p.status ?? undefined,
