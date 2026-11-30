@@ -53,6 +53,12 @@ type StaffCheckInput = {
 type StaffGate = {
     readonly mode: StaffGateMode;
     /**
+     * Whether the gate can reach a staff list: an `authz` provider was given, or
+     * both `apiUrl` and a non-blank `serviceKey` were. An unconfigured gate is
+     * logged as an error at creation and refuses creation in enforce mode
+     */
+    readonly configured: boolean;
+    /**
      * Whether the caller passes this gate. In shadow mode this resolves to
      * `legacyAllowed` immediately and compares in the background; in enforce
      * mode it resolves to the staff list answer, or false on any failure.
@@ -69,7 +75,13 @@ declare const staffGateModeFromEnv: (value: string | undefined) => StaffGateMode
 /**
  * Create a gate backed by the Omni staff list (`platform:omni#staff` and
  * `platform:omni#admin` in Warden). Never logs an email or other PII, only the
- * opaque user id
+ * opaque user id.
+ *
+ * Create gates at module load: an unconfigured gate (no `authz` provider, and
+ * no `apiUrl` or a blank `serviceKey`) logs a `staff list not configured`
+ * error once, and in enforce mode throws so the service fails to boot instead
+ * of silently denying every staff check
+ * @throws When `mode` is `enforce` and the staff list is not configured
  */
 declare const createStaffGate: ({ gate, mode, apiUrl, serviceKey, authz: authzOverride, }: StaffGateConfig) => StaffGate;
 export type { StaffCheckInput, StaffGate, StaffGateConfig, StaffGateMode, StaffLevel, };
