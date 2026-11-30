@@ -169,8 +169,10 @@ export const paymentFailedTemplate = (opts?: {
     html: layout(
       "Your payment didn't go through",
       `<p style="font-size:14px;line-height:24px;text-align:center">
-      We were unable to process the payment for your most recent ${label} invoice.
-      To avoid any interruption to your service, please update your payment method.
+      We couldn't process the payment for your most recent ${label} invoice,
+      so the plan's paid features are off until a payment goes through.
+      ${link(opts?.manageBillingUrl, "Update your payment method")} to turn them
+      back on.
     </p>
     ${cta(opts?.manageBillingUrl, "Update payment method")}`,
       opts?.manageBillingUrl,
@@ -216,6 +218,10 @@ export const renewalReminderTemplate = (opts?: {
   productName?: string;
   planName?: string;
   renewsOn?: string;
+  /**
+   * @deprecated Ignored: the email links the plan page instead of quoting a
+   * price that the catalog can change
+   */
   amount?: string;
   manageBillingUrl?: string;
 }): BillingTemplate => {
@@ -225,15 +231,14 @@ export const renewalReminderTemplate = (opts?: {
       ? "Your subscription renews soon"
       : `Your ${label} renews soon`;
   const when = opts?.renewsOn ? ` on ${opts.renewsOn}` : " soon";
-  const amount = opts?.amount ? ` for ${opts.amount}` : "";
   return withText({
     subject: heading,
     html: layout(
       heading,
       `<p style="font-size:14px;line-height:24px;text-align:center">
-      Your ${label} will renew automatically${when}${amount}. No action is
-      needed to stay subscribed. If your billing details have changed, you can
-      update them now.
+      Your ${label} will renew automatically${when}. No action is needed to
+      stay subscribed. ${link(opts?.manageBillingUrl, "Review your plan")} to see
+      what it costs, or update your billing details if they have changed.
     </p>
     ${cta(opts?.manageBillingUrl, "Manage billing")}`,
       opts?.manageBillingUrl,

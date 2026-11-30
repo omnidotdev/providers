@@ -54,6 +54,10 @@ export declare const renewalReminderTemplate: (opts?: {
     productName?: string;
     planName?: string;
     renewsOn?: string;
+    /**
+     * @deprecated Ignored: the email links the plan page instead of quoting a
+     * price that the catalog can change
+     */
     amount?: string;
     manageBillingUrl?: string;
 }) => BillingTemplate;

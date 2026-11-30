@@ -54,8 +54,26 @@ describe("billing email templates", () => {
     });
     expect(subject).toBe("Your Fractal Pro subscription renews soon");
     expect(html).toContain("September 10, 2026");
-    expect(html).toContain("$20.00");
-    expect(html).toContain("https://example.com/billing");
+    // No price: the plan page shows it
+    expect(html).not.toContain("$20.00");
+    expect(html).toContain(
+      '<a href="https://example.com/billing" style="color:#00a3a2">Review your plan</a>',
+    );
+  });
+
+  it("payment failed says paid features are off and links the fix", () => {
+    const { html, text } = paymentFailedTemplate({
+      productName: "Fractal",
+      planName: "Pro",
+      manageBillingUrl: "https://example.com/billing",
+    });
+    expect(html).toContain(
+      "the plan's paid features are off until a payment goes through",
+    );
+    expect(html).not.toContain("avoid any interruption");
+    expect(text).toContain(
+      "Update your payment method (https://example.com/billing) to turn them back on.",
+    );
   });
 
   it("receipt names product, amount, and date", () => {
