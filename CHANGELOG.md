@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.17.1
+
+### Patch Changes
+
+- [#133](https://github.com/omnidotdev/providers/pull/133) [`5ae9681`](https://github.com/omnidotdev/providers/commit/5ae9681b4e5cda476823801a0fde11a3a90f8473) Thanks [@coopbri](https://github.com/coopbri)! - `isWithinLimit` no longer treats an entitlement value that is not a limit (garbled text, a negative number other than -1, a boolean) as unlimited; it falls back to the tier default. `-1`, `"-1"` and `"unlimited"` still mean no limit.
+
 ## 0.17.0
 
 ### Minor Changes
