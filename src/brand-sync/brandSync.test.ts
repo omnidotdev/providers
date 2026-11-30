@@ -6,7 +6,11 @@ import { join } from "node:path";
 import { syncBrandKit } from "./index";
 
 const base = "https://catalog-assets.fractalusercontent.com/logos/runa/v1";
-const logo = (version: string, svg = true) => ({
+const logo = (
+  version: string,
+  svg = true,
+  appIcons: "none" | "full" | "no-mono" = "none",
+) => ({
   version,
   ...(svg ? { svg: `${base}/mark.svg` } : {}),
   png: {
@@ -18,6 +22,18 @@ const logo = (version: string, svg = true) => ({
   favicon: `${base}/favicon.ico`,
   appleTouchIcon: `${base}/apple-touch-icon.png`,
   pwa: { "192": `${base}/icon-192.png`, "512": `${base}/icon-512.png` },
+  ...(appIcons === "none"
+    ? {}
+    : {
+        appIcon: `${base}/app-icon-1024.png`,
+        adaptive: {
+          foreground: `${base}/adaptive-foreground-1024.png`,
+          ...(appIcons === "full"
+            ? { monochrome: `${base}/adaptive-monochrome-1024.png` }
+            : {}),
+          background: "#0a0a0a",
+        },
+      }),
 });
 
 /** Serve the catalog for `/graphql` and a stub body for every asset URL */
@@ -100,6 +116,54 @@ describe("syncBrandKit", () => {
     });
     expect(result.changed).toBe(false);
     expect(calls).toEqual(["https://api.test/graphql"]);
+  });
+
+  test("writes the app icon files when the kit has them", async () => {
+    dir = await mkdtemp(join(tmpdir(), "brand-"));
+    mockFetch(logo("v3", true, "full"));
+    const result = await syncBrandKit("runa", {
+      outDir: dir,
+      url: "https://api.test/graphql",
+    });
+    const expected = [
+      "adaptive-foreground-1024.png",
+      "adaptive-monochrome-1024.png",
+      "app-icon-1024.png",
+      "apple-touch-icon.png",
+      "brand.json",
+      "favicon.ico",
+      "icon-192.png",
+      "icon-512.png",
+      "mark-512.png",
+      "mark.svg",
+    ];
+    expect((await readdir(dir)).sort()).toEqual(expected);
+    expect([...result.files].sort()).toEqual(expected);
+    expect(await readFile(join(dir, "app-icon-1024.png"), "utf8")).toBe(
+      "bytes:app-icon-1024.png",
+    );
+    expect(JSON.parse(await readFile(join(dir, "brand.json"), "utf8"))).toEqual(
+      {
+        productId: "runa",
+        name: "Runa",
+        version: "v3",
+        color: "#f89d00",
+        appIconBackground: "#0a0a0a",
+      },
+    );
+  });
+
+  test("skips the monochrome layer when the kit has none", async () => {
+    dir = await mkdtemp(join(tmpdir(), "brand-"));
+    mockFetch(logo("v4", true, "no-mono"));
+    await syncBrandKit("runa", {
+      outDir: dir,
+      url: "https://api.test/graphql",
+    });
+    const files = await readdir(dir);
+    expect(files).toContain("app-icon-1024.png");
+    expect(files).toContain("adaptive-foreground-1024.png");
+    expect(files).not.toContain("adaptive-monochrome-1024.png");
   });
 
   test("wraps the PNG as mark.svg for raster-only logos", async () => {

@@ -121,7 +121,10 @@ var syncBrandKit = async (productId, { outDir = "public/brand", ...fetchOptions 
     "icon-192.png": logo.pwa["192"],
     "icon-512.png": logo.pwa["512"],
     ...logo.svg ? { "mark.svg": logo.svg } : {},
-    ...logo.mono ? { "mark-mono.svg": logo.mono } : {}
+    ...logo.mono ? { "mark-mono.svg": logo.mono } : {},
+    ...logo.appIcon ? { "app-icon-1024.png": logo.appIcon } : {},
+    ...logo.adaptive ? { "adaptive-foreground-1024.png": logo.adaptive.foreground } : {},
+    ...logo.adaptive?.monochrome ? { "adaptive-monochrome-1024.png": logo.adaptive.monochrome } : {}
   };
   const written = [...Object.keys(files), ...logo.svg ? [] : ["mark.svg"]];
   if (previous?.version === logo.version) {
@@ -144,7 +147,8 @@ var syncBrandKit = async (productId, { outDir = "public/brand", ...fetchOptions 
     productId,
     name: product.name,
     version: logo.version,
-    ...product.brand ? { color: product.brand.primary.$value } : {}
+    ...product.brand ? { color: product.brand.primary.$value } : {},
+    ...logo.adaptive ? { appIconBackground: logo.adaptive.background } : {}
   };
   await writeFile(metaPath, `${JSON.stringify(meta, null, 2)}
 `);
