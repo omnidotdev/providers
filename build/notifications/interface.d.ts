@@ -46,10 +46,10 @@ type EmailParams = {
      * email (e.g. `fractal.service-alerts`): 1 to 64 lowercase letters, digits,
      * dots, dashes, or underscores. Herald skips a recipient who unsubscribed
      * from the category, adds one-click unsubscribe headers for it, and puts
-     * each recipient's own unsubscribe link in a link whose whole `href` is
-     * `{{unsubscribeUrl}}`, or in a plain-text body where the placeholder
-     * stands alone; it is filled nowhere else, and a body without such a link
-     * gets one added at the end. Every recipient gets a separate message, so
+     * each recipient's own unsubscribe link in a link whose whole quoted
+     * `href` is `{{unsubscribeUrl}}`, or in a plain-text body where the
+     * placeholder stands alone; elsewhere it is left as written, and a body
+     * without such a link gets one added at the end. Every recipient gets a separate message, so
      * a categorized send cannot have `cc` or `bcc`. Omit for an ordinary send
      */
     category?: string;
