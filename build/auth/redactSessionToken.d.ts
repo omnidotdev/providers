@@ -1,3 +1,6 @@
+import type { BetterAuthPlugin } from "better-auth";
+/** The hook handler shape Better Auth calls with the endpoint context */
+type AuthMiddleware = NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["after"]>[number]["handler"];
 /**
  * Better Auth plugin that drops the session token from `/get-session`
  * responses. Better Auth includes it, so any script on an app's pages could
@@ -17,11 +20,7 @@ declare const redactSessionToken: () => {
     hooks: {
         after: {
             matcher: (ctx: import("better-auth").HookEndpointContext) => boolean;
-            handler: import("better-call").Middleware<import("better-call").MiddlewareOptions, (inputContext: import("better-call").MiddlewareInputContext<import("better-call").MiddlewareOptions>) => Promise<{
-                session: {
-                    [x: string]: unknown;
-                };
-            } | undefined>>;
+            handler: AuthMiddleware;
         }[];
     };
 };
