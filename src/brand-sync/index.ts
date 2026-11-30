@@ -14,7 +14,15 @@
  *   favicon.ico         16/32/48
  *   apple-touch-icon.png
  *   icon-192.png, icon-512.png   PWA manifest icons
- *   brand.json          product id, name, brand color, and kit version
+ *   app-icon-1024.png   opaque native app icon on a solid tile (Tauri, Expo
+ *                       `icon`, iOS)
+ *   adaptive-foreground-1024.png  Android adaptive icon foreground layer
+ *   adaptive-monochrome-1024.png  Android themed icon layer, when the product
+ *                       has a single-color mark
+ *   brand.json          product id, name, brand color, kit version, and the
+ *                       app icon tile color (the adaptive icon background)
+ *
+ * The app icon files are written whenever the product's kit includes them.
  */
 
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -45,6 +53,11 @@ export interface BrandKitMeta {
   version: string;
   /** Brand primary color (hex), when the product has one. */
   color?: string;
+  /**
+   * Tile color (hex) behind `app-icon-1024.png`, to use as the Android
+   * adaptive icon background, when the kit has app icons.
+   */
+  appIconBackground?: string;
 }
 
 const download = async (url: string): Promise<Uint8Array> => {
@@ -93,6 +106,13 @@ export const syncBrandKit = async (
     "icon-512.png": logo.pwa["512"],
     ...(logo.svg ? { "mark.svg": logo.svg } : {}),
     ...(logo.mono ? { "mark-mono.svg": logo.mono } : {}),
+    ...(logo.appIcon ? { "app-icon-1024.png": logo.appIcon } : {}),
+    ...(logo.adaptive
+      ? { "adaptive-foreground-1024.png": logo.adaptive.foreground }
+      : {}),
+    ...(logo.adaptive?.monochrome
+      ? { "adaptive-monochrome-1024.png": logo.adaptive.monochrome }
+      : {}),
   };
   const written = [...Object.keys(files), ...(logo.svg ? [] : ["mark.svg"])];
 
@@ -129,6 +149,7 @@ export const syncBrandKit = async (
     name: product.name,
     version: logo.version,
     ...(product.brand ? { color: product.brand.primary.$value } : {}),
+    ...(logo.adaptive ? { appIconBackground: logo.adaptive.background } : {}),
   };
   await writeFile(metaPath, `${JSON.stringify(meta, null, 2)}\n`);
 

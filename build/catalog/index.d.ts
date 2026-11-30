@@ -58,6 +58,21 @@ export interface ProductLogo {
     appleTouchIcon: string;
     /** PWA manifest icons, keyed by pixel size. */
     pwa: Record<"192" | "512", string>;
+    /**
+     * 1024px fully opaque native app icon (no alpha channel, as iOS requires):
+     * the mark centered on a solid tile, `adaptive.background`. Use it as the
+     * source for desktop (Tauri) and mobile (Expo) app icons.
+     */
+    appIcon?: string;
+    /** Android adaptive icon layers, 1024px each. */
+    adaptive?: {
+        /** Transparent layer with the mark inside the adaptive safe zone. */
+        foreground: string;
+        /** Same geometry from the single-color mark, when one exists. */
+        monochrome?: string;
+        /** Solid background color (hex), the same tile as `appIcon`. */
+        background: string;
+    };
 }
 export interface PublicProduct {
     id: string;
