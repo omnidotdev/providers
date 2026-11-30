@@ -81970,7 +81970,7 @@ class HeraldNotificationProvider {
           from: params.from ?? this.config.defaultFrom,
           subject: params.subject,
           html: params.body,
-          ...params.html ? {} : { text: params.body },
+          ...params.html ? params.text ? { text: params.text } : {} : { text: params.body },
           ...params.replyTo ? { replyTo: toBareEmail(params.replyTo) } : {},
           ...params.headers ? { headers: params.headers } : {},
           ...attachments ? { attachments } : {},

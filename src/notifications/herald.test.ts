@@ -65,8 +65,25 @@ describe("HeraldNotificationProvider.sendEmail", () => {
     expect(sent.from).toBe(DEFAULT_FROM);
     expect(sent.subject).toBe("Hello");
     expect(sent.html).toBe("<p>Hi</p>");
-    // html bodies should not also carry a text part
+    // html bodies carry a text part only when the caller gives one
     expect(sent.text).toBeUndefined();
+  });
+
+  it("sends the plain-text alternative alongside an html body", async () => {
+    const { calls } = stubFetch(200, { id: "m_text", status: "queued" });
+    const provider = makeProvider();
+
+    await provider.sendEmail({
+      to: "user@example.com",
+      subject: "Hello",
+      body: '<p>Hi, <a href="https://example.com">see this</a></p>',
+      html: true,
+      text: "Hi, see this (https://example.com)",
+    });
+
+    const sent = JSON.parse(calls[0]?.init?.body as string);
+    expect(sent.html).toContain("<a href");
+    expect(sent.text).toBe("Hi, see this (https://example.com)");
   });
 
   it("preserves a display-name From (does not strip it to a bare address)", async () => {

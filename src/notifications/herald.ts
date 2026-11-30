@@ -144,9 +144,14 @@ class HeraldNotificationProvider implements NotificationProvider {
           from: params.from ?? this.config.defaultFrom,
           subject: params.subject,
           // Herald requires a non-empty html part; for plain-text bodies we set
-          // both html and text so the text part is preserved
+          // both html and text so the text part is preserved, and an html body
+          // carries its plain-text alternative when the caller gives one
           html: params.body,
-          ...(params.html ? {} : { text: params.body }),
+          ...(params.html
+            ? params.text
+              ? { text: params.text }
+              : {}
+            : { text: params.body }),
           ...(params.replyTo ? { replyTo: toBareEmail(params.replyTo) } : {}),
           ...(params.headers ? { headers: params.headers } : {}),
           ...(attachments ? { attachments } : {}),

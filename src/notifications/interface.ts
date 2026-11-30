@@ -34,6 +34,12 @@ type EmailParams = {
   headers?: Record<string, string>;
   /** Whether `body` contains HTML (default false, plain text) */
   html?: boolean;
+  /**
+   * Plain-text alternative for an HTML `body`, sent as the text part so
+   * text-only clients still get the message and its links. Ignored when `body`
+   * is already plain text
+   */
+  text?: string;
   /** Files to attach; every recipient of a multi-recipient send receives them */
   attachments?: EmailAttachment[];
 };
