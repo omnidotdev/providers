@@ -172,6 +172,40 @@ interface CatalogGqlData {
 }
 /** Normalize the raw GraphQL catalog payload into flat arrays. */
 export declare const normalizePublicCatalog: (data: CatalogGqlData) => PublicCatalog;
+/** Namespace for Omni catalog data inside a DTCG `$extensions` block. */
+export declare const BRAND_TOKENS_EXTENSION = "dev.omni.brand";
+/**
+ * A product's brand as a W3C Design Tokens (DTCG) file: the brand color as a
+ * token, plus the product identity and logo kit under a namespaced
+ * `$extensions` entry (the DTCG spec has no asset type, so tools that don't
+ * know the namespace simply ignore it). The same shape Aura imports and the
+ * omni.dev brand page offers for download.
+ *
+ * @see https://tr.designtokens.org/format
+ */
+export interface BrandTokens {
+    $description: string;
+    color: {
+        brand: {
+            primary: ColorToken;
+        };
+    };
+    $extensions: {
+        [BRAND_TOKENS_EXTENSION]: {
+            productId: string;
+            name: string;
+            tagline?: string;
+            websiteUrl?: string;
+            logo?: ProductLogo;
+        };
+    };
+}
+/**
+ * Convert a catalog product into its DTCG brand-token file. Returns undefined
+ * for a product without a brand color, since a token file without its
+ * primary token is not a usable brand kit.
+ */
+export declare const toBrandTokens: (product: PublicProduct) => BrandTokens | undefined;
 export interface FetchPublicCatalogOptions {
     /** GraphQL endpoint. Defaults to the production omni-api. */
     url?: string;

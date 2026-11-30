@@ -259,6 +259,56 @@ export const normalizePublicCatalog = (data: CatalogGqlData): PublicCatalog => {
   return { realms, products, bundles, connections };
 };
 
+/** Namespace for Omni catalog data inside a DTCG `$extensions` block. */
+export const BRAND_TOKENS_EXTENSION = "dev.omni.brand";
+
+/**
+ * A product's brand as a W3C Design Tokens (DTCG) file: the brand color as a
+ * token, plus the product identity and logo kit under a namespaced
+ * `$extensions` entry (the DTCG spec has no asset type, so tools that don't
+ * know the namespace simply ignore it). The same shape Aura imports and the
+ * omni.dev brand page offers for download.
+ *
+ * @see https://tr.designtokens.org/format
+ */
+export interface BrandTokens {
+  $description: string;
+  color: { brand: { primary: ColorToken } };
+  $extensions: {
+    [BRAND_TOKENS_EXTENSION]: {
+      productId: string;
+      name: string;
+      tagline?: string;
+      websiteUrl?: string;
+      logo?: ProductLogo;
+    };
+  };
+}
+
+/**
+ * Convert a catalog product into its DTCG brand-token file. Returns undefined
+ * for a product without a brand color, since a token file without its
+ * primary token is not a usable brand kit.
+ */
+export const toBrandTokens = (
+  product: PublicProduct,
+): BrandTokens | undefined => {
+  if (!product.brand) return undefined;
+  return {
+    $description: `${product.name} brand tokens from the Omni catalog`,
+    color: { brand: { primary: product.brand.primary } },
+    $extensions: {
+      [BRAND_TOKENS_EXTENSION]: {
+        productId: product.id,
+        name: product.name,
+        ...(product.tagline ? { tagline: product.tagline } : {}),
+        ...(product.websiteUrl ? { websiteUrl: product.websiteUrl } : {}),
+        ...(product.logo ? { logo: product.logo } : {}),
+      },
+    },
+  };
+};
+
 export interface FetchPublicCatalogOptions {
   /** GraphQL endpoint. Defaults to the production omni-api. */
   url?: string;

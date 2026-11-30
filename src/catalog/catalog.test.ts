@@ -1,9 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
 
 import {
+  BRAND_TOKENS_EXTENSION,
   PUBLIC_CATALOG_QUERY,
   fetchPublicCatalog,
   normalizePublicCatalog,
+  toBrandTokens,
 } from "./index";
 
 const sampleData = {
@@ -103,6 +105,24 @@ describe("normalizePublicCatalog", () => {
     expect(runa?.logo?.png["512"]).toMatch(/mark-512\.png$/);
     const orin = catalog.products.find((p) => p.id === "orin");
     expect(orin?.logo).toBeUndefined();
+  });
+
+  test("converts a product into a DTCG brand-token file", () => {
+    const runa = catalog.products.find((p) => p.id === "runa");
+    expect(runa).toBeDefined();
+    const tokens = toBrandTokens({
+      ...(runa as NonNullable<typeof runa>),
+      brand: { primary: { $type: "color", $value: "#f89d00" } },
+    });
+    expect(tokens?.color.brand.primary).toEqual({
+      $type: "color",
+      $value: "#f89d00",
+    });
+    const ext = tokens?.$extensions[BRAND_TOKENS_EXTENSION];
+    expect(ext?.productId).toBe("runa");
+    expect(ext?.logo?.svg).toMatch(/mark\.svg$/);
+    // no brand color means no usable kit
+    expect(toBrandTokens(runa as NonNullable<typeof runa>)).toBeUndefined();
   });
 
   test("drops realms with no product", () => {

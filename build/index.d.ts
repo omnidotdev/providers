@@ -3,7 +3,7 @@ export { GatekeeperOrgClient, GatekeeperOrgError, OMNI_CLAIMS_NAMESPACE, createA
 export { OMNI_PLATFORM_ID, WARDEN_RELATIONS, WardenAuthzProvider, createAuthzProvider, createStaffGate, staffGateModeFromEnv, } from "./authz";
 export { AetherBillingProvider, BILLING_WRITE_FAILED_EVENT, CENTS_PER_CREDIT, CREDITS_PER_USD, DEFAULT_CREDIT_COGS_MARKUP, NoopBillingProvider, accountCreditDisplay, createBillingProvider, createEntitlementCapResolver, createSpendBreaker, createStaticCapResolver, creditsFromBalanceUsd, creditsFromChargeUsd, creditsFromCostCents, formatCredits, formatMinorAmount, isPermissionError, isWithinLimit, probeWriteScope, safePaymentWrite, usdFromCredits, utcDayKey, } from "./billing";
 export { OMNI_COMMUNITY_SOCIAL_LINKS, OMNI_SOCIALS, OMNI_SOCIAL_LINKS, } from "./brand";
-export { PUBLIC_CATALOG_QUERY, fetchPublicCatalog, normalizePublicCatalog, } from "./catalog";
+export { BRAND_TOKENS_EXTENSION, PUBLIC_CATALOG_QUERY, fetchPublicCatalog, normalizePublicCatalog, toBrandTokens, } from "./catalog";
 export { HttpEventsProvider, IggyEventsProvider, NoopEventsProvider, createEventsProvider, eventMeta, registerSchemas, } from "./events";
 export { NoopFlagProvider, UnleashFlagProvider, createFlagProvider, } from "./flags";
 export { LEGAL_BASE_URL, LEGAL_CONTACTS, LEGAL_FOOTER_LINKS, LEGAL_LINKS, LEGAL_URLS, } from "./legal";
@@ -19,7 +19,7 @@ export type { AuthCache, AuthCacheConfig, BetterAuthApi, CachedAuthData, EnsureF
 export type { AuthzProvider, AuthzProviderConfig, AuthzTuple, PermissionCheck, PermissionCheckResult, StaffCheckInput, StaffGate, StaffGateConfig, StaffGateMode, StaffLevel, TupleSyncResult, WardenAuthzProviderConfig, WardenRelation, WardenResourceType, } from "./authz";
 export type { AccountCredit, AccountCreditDisplay, AetherBillingProviderConfig, AlertEventsProvider, BillingProvider, BillingProviderConfig, CapResolver, CheckoutParams, CheckoutWithWorkspaceParams, CheckoutWithWorkspaceResponse, Entitlement, EntitlementCapResolverConfig, EntitlementsResponse, EntitlementsResult, NoopBillingProviderConfig, Price, Product, Recurring, SafePaymentWriteOptions, ScopeProbeResult, SpendBreaker, Subscription, } from "./billing";
 export type { OmniSocial } from "./brand";
-export type { FetchPublicCatalogOptions, ProductLogo, PublicBundle, PublicCatalog, PublicConnection, PublicProduct, PublicRealm, } from "./catalog";
+export type { BrandTokens, FetchPublicCatalogOptions, ProductLogo, PublicBundle, PublicCatalog, PublicConnection, PublicProduct, PublicRealm, } from "./catalog";
 export type { EmitResult, EventActor, EventInput, EventsProvider, EventsProviderConfig, EventsProviderStatus, HttpEventsProviderConfig, IggyEventsProviderConfig, NoopEventsProviderConfig, RegisteredSchema, SchemaRegistration, SubscriptionCreated, SubscriptionInput, } from "./events";
 export type { FlagContext, FlagProvider, FlagProviderConfig, NoopFlagProviderConfig, UnleashFlagProviderConfig, } from "./flags";
 export type { ModerationResult, Moderator, ModeratorConfig, } from "./moderation";

@@ -80997,6 +80997,24 @@ var normalizePublicCatalog = (data) => {
   }));
   return { realms, products, bundles, connections };
 };
+var BRAND_TOKENS_EXTENSION = "dev.omni.brand";
+var toBrandTokens = (product) => {
+  if (!product.brand)
+    return;
+  return {
+    $description: `${product.name} brand tokens from the Omni catalog`,
+    color: { brand: { primary: product.brand.primary } },
+    $extensions: {
+      [BRAND_TOKENS_EXTENSION]: {
+        productId: product.id,
+        name: product.name,
+        ...product.tagline ? { tagline: product.tagline } : {},
+        ...product.websiteUrl ? { websiteUrl: product.websiteUrl } : {},
+        ...product.logo ? { logo: product.logo } : {}
+      }
+    }
+  };
+};
 var fetchPublicCatalog = async (options = {}) => {
   const { url = DEFAULT_GRAPHQL_URL, fetch: fetch2 = globalThis.fetch } = options;
   const res = await fetch2(url, {
@@ -82410,6 +82428,7 @@ var createStorageProvider = (config) => {
 export {
   AetherBillingProvider,
   BILLING_WRITE_FAILED_EVENT,
+  BRAND_TOKENS_EXTENSION,
   CENTS_PER_CREDIT,
   CREDITS_PER_USD,
   CircuitBreaker,
@@ -82491,6 +82510,7 @@ export {
   resolveAccessToken,
   safePaymentWrite,
   staffGateModeFromEnv,
+  toBrandTokens,
   usdFromCredits,
   utcDayKey,
   verifyAccessToken
