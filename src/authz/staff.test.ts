@@ -232,18 +232,6 @@ describe("createStaffGate (enforce)", () => {
     expect(error).toHaveBeenCalledTimes(1);
   });
 
-  it("fails closed when authz is not configured", async () => {
-    const gate = createStaffGate({
-      authz: undefined,
-      gate: "g",
-      mode: "enforce",
-    });
-
-    expect(await gate.isStaff({ userId: "u1", legacyAllowed: true })).toBe(
-      false,
-    );
-  });
-
   it("checks the admin relation when asked", async () => {
     const authz = authzReturning(true);
     const gate = createStaffGate({ authz, gate: "g", mode: "enforce" });
@@ -305,6 +293,7 @@ describe("createStaffGate (enforce)", () => {
     try {
       const gate = createStaffGate({
         apiUrl: "http://warden.test",
+        serviceKey: "k",
         gate: "g",
         mode: "enforce",
       });
@@ -335,5 +324,140 @@ describe("createStaffGate (enforce)", () => {
       false,
     );
     expect(authz.checkPermission).not.toHaveBeenCalled();
+  });
+});
+
+describe("createStaffGate (configuration)", () => {
+  /** The `staff list not configured` error lines logged so far */
+  const configErrors = (): Record<string, unknown>[] =>
+    (error.mock.calls as unknown[][])
+      .map((call) => JSON.parse(String(call[0])) as Record<string, unknown>)
+      .filter((entry) => entry.message === "staff list not configured");
+
+  it("flags a missing apiUrl", () => {
+    const gate = createStaffGate({ serviceKey: "secret-key", gate: "g" });
+
+    expect(gate.configured).toBe(false);
+    expect(configErrors()).toEqual([
+      expect.objectContaining({
+        level: "error",
+        module: "staff",
+        gate: "g",
+        missing: ["apiUrl"],
+      }),
+    ]);
+    expect(JSON.stringify(error.mock.calls)).not.toContain("secret-key");
+  });
+
+  it("flags an empty serviceKey", () => {
+    const gate = createStaffGate({
+      apiUrl: "http://warden.test",
+      serviceKey: "",
+      gate: "g",
+    });
+
+    expect(gate.configured).toBe(false);
+    expect(configErrors()).toEqual([
+      expect.objectContaining({ gate: "g", missing: ["serviceKey"] }),
+    ]);
+    expect(JSON.stringify(error.mock.calls)).not.toContain("warden.test");
+  });
+
+  it("flags a whitespace serviceKey", () => {
+    const gate = createStaffGate({
+      apiUrl: "http://warden.test",
+      serviceKey: "  \n",
+      gate: "g",
+    });
+
+    expect(gate.configured).toBe(false);
+    expect(configErrors()).toEqual([
+      expect.objectContaining({ missing: ["serviceKey"] }),
+    ]);
+  });
+
+  it("names every missing setting", () => {
+    createStaffGate({ gate: "g" });
+
+    expect(configErrors()).toEqual([
+      expect.objectContaining({ missing: ["apiUrl", "serviceKey"] }),
+    ]);
+  });
+
+  it("logs once at creation, not per check", async () => {
+    const gate = createStaffGate({ gate: "g" });
+
+    await gate.isStaff({ userId: "u1", legacyAllowed: true });
+    await gate.isStaff({ userId: "u2", legacyAllowed: false });
+    await flush();
+
+    expect(configErrors()).toHaveLength(1);
+  });
+
+  it("counts an authz override as configured", () => {
+    const gate = createStaffGate({ authz: authzReturning(true), gate: "g" });
+
+    expect(gate.configured).toBe(true);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("counts an apiUrl with a service key as configured", () => {
+    const gate = createStaffGate({
+      apiUrl: "http://warden.test",
+      serviceKey: "k",
+      gate: "g",
+      mode: "enforce",
+    });
+
+    expect(gate.configured).toBe(true);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("refuses to create an unconfigured enforce gate", () => {
+    const create = () =>
+      createStaffGate({
+        apiUrl: "http://warden.test",
+        serviceKey: " ",
+        gate: "thrivestream.staff-approval",
+        mode: "enforce",
+      });
+
+    expect(create).toThrow(
+      'staff gate "thrivestream.staff-approval" is in enforce mode but the staff list is not configured (missing: serviceKey)',
+    );
+    expect(configErrors()).toHaveLength(1);
+  });
+
+  it("refuses a null authz override in enforce mode", () => {
+    expect(() =>
+      createStaffGate({ authz: null, gate: "g", mode: "enforce" }),
+    ).toThrow("missing: authz");
+  });
+
+  it("keeps an unconfigured shadow gate on the legacy decision", async () => {
+    const fetchMock = mock(async () => new Response("{}"));
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const gate = createStaffGate({
+        apiUrl: "http://warden.test",
+        serviceKey: "",
+        gate: "g",
+      });
+
+      expect(gate.mode).toBe("shadow");
+      expect(await gate.isStaff({ userId: "u1", legacyAllowed: true })).toBe(
+        true,
+      );
+      expect(await gate.isStaff({ userId: "u2", legacyAllowed: false })).toBe(
+        false,
+      );
+      await flush();
+
+      // Never calls Warden with a blank key
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });

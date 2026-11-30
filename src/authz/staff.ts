@@ -66,6 +66,12 @@ type StaffCheckInput = {
 type StaffGate = {
   readonly mode: StaffGateMode;
   /**
+   * Whether the gate can reach a staff list: an `authz` provider was given, or
+   * both `apiUrl` and a non-blank `serviceKey` were. An unconfigured gate is
+   * logged as an error at creation and refuses creation in enforce mode
+   */
+  readonly configured: boolean;
+  /**
    * Whether the caller passes this gate. In shadow mode this resolves to
    * `legacyAllowed` immediately and compares in the background; in enforce
    * mode it resolves to the staff list answer, or false on any failure.
@@ -83,9 +89,32 @@ const staffGateModeFromEnv = (value: string | undefined): StaffGateMode =>
   value?.trim().toLowerCase() === "enforce" ? "enforce" : "shadow";
 
 /**
+ * Settings that keep a gate from reaching the staff list, by name only (never
+ * their values). Empty when the gate is configured
+ */
+const missingStaffListSettings = ({
+  apiUrl,
+  serviceKey,
+  authz,
+}: Pick<StaffGateConfig, "apiUrl" | "serviceKey" | "authz">): string[] => {
+  if (authz !== undefined) return authz ? [] : ["authz"];
+
+  const missing: string[] = [];
+  if (!apiUrl?.trim()) missing.push("apiUrl");
+  if (!serviceKey?.trim()) missing.push("serviceKey");
+  return missing;
+};
+
+/**
  * Create a gate backed by the Omni staff list (`platform:omni#staff` and
  * `platform:omni#admin` in Warden). Never logs an email or other PII, only the
- * opaque user id
+ * opaque user id.
+ *
+ * Create gates at module load: an unconfigured gate (no `authz` provider, and
+ * no `apiUrl` or a blank `serviceKey`) logs a `staff list not configured`
+ * error once, and in enforce mode throws so the service fails to boot instead
+ * of silently denying every staff check
+ * @throws When `mode` is `enforce` and the staff list is not configured
  */
 const createStaffGate = ({
   gate,
@@ -96,11 +125,31 @@ const createStaffGate = ({
 }: StaffGateConfig): StaffGate => {
   const enforce = mode === "enforce";
 
+  const missing = missingStaffListSettings({
+    apiUrl,
+    serviceKey,
+    authz: authzOverride,
+  });
+  const configured = missing.length === 0;
+
+  if (!configured) {
+    // Names only, never values: these settings carry a secret
+    log("error", "staff", "staff list not configured", { gate, missing });
+    if (enforce) {
+      throw new Error(
+        `staff gate "${gate}" is in enforce mode but the staff list is not configured (missing: ${missing.join(", ")})`,
+      );
+    }
+  }
+
   const authz: Pick<AuthzProvider, "checkPermission"> | null =
     authzOverride !== undefined
       ? authzOverride
-      : apiUrl
-        ? new WardenAuthzProvider({ apiUrl, serviceKey })
+      : configured && apiUrl && serviceKey
+        ? new WardenAuthzProvider({
+            apiUrl: apiUrl.trim(),
+            serviceKey: serviceKey.trim(),
+          })
         : null;
 
   // Shadow logs repeat for the same user on every request; say each once per
@@ -203,7 +252,7 @@ const createStaffGate = ({
     }
   };
 
-  return { mode: enforce ? "enforce" : "shadow", isStaff };
+  return { mode: enforce ? "enforce" : "shadow", configured, isStaff };
 };
 
 export type {

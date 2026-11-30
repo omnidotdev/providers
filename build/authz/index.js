@@ -385,6 +385,20 @@ var WARDEN_RELATIONS = {
 var OMNI_PLATFORM_ID = "omni";
 var SHADOW_LOG_DEDUPE_MS = 10 * 60000;
 var staffGateModeFromEnv = (value) => value?.trim().toLowerCase() === "enforce" ? "enforce" : "shadow";
+var missingStaffListSettings = ({
+  apiUrl,
+  serviceKey,
+  authz
+}) => {
+  if (authz !== undefined)
+    return authz ? [] : ["authz"];
+  const missing = [];
+  if (!apiUrl?.trim())
+    missing.push("apiUrl");
+  if (!serviceKey?.trim())
+    missing.push("serviceKey");
+  return missing;
+};
 var createStaffGate = ({
   gate,
   mode,
@@ -393,7 +407,22 @@ var createStaffGate = ({
   authz: authzOverride
 }) => {
   const enforce = mode === "enforce";
-  const authz = authzOverride !== undefined ? authzOverride : apiUrl ? new WardenAuthzProvider({ apiUrl, serviceKey }) : null;
+  const missing = missingStaffListSettings({
+    apiUrl,
+    serviceKey,
+    authz: authzOverride
+  });
+  const configured = missing.length === 0;
+  if (!configured) {
+    log("error", "staff", "staff list not configured", { gate, missing });
+    if (enforce) {
+      throw new Error(`staff gate "${gate}" is in enforce mode but the staff list is not configured (missing: ${missing.join(", ")})`);
+    }
+  }
+  const authz = authzOverride !== undefined ? authzOverride : configured && apiUrl && serviceKey ? new WardenAuthzProvider({
+    apiUrl: apiUrl.trim(),
+    serviceKey: serviceKey.trim()
+  }) : null;
   const shadowLogged = new TtlCache({
     defaultTtlMs: SHADOW_LOG_DEDUPE_MS
   });
@@ -466,7 +495,7 @@ var createStaffGate = ({
       return false;
     }
   };
-  return { mode: enforce ? "enforce" : "shadow", isStaff };
+  return { mode: enforce ? "enforce" : "shadow", configured, isStaff };
 };
 
 // src/authz/index.ts
