@@ -6,13 +6,22 @@ import {
   creditBalanceLowTemplate,
   creditPurchaseReceiptTemplate,
   creditsExhaustedTemplate,
+  htmlToText,
   overageChargeFailedTemplate,
+  paymentFailedTemplate,
   paymentReceiptTemplate,
   productNameFromAppId,
   renewalReminderTemplate,
+  softLimitReachedTemplate,
+  spendLimitReachedTemplate,
+  spendWarningTemplate,
   subscriptionCanceledTemplate,
+  trialEndingTemplate,
+  trialPausedTemplate,
   unpaidWorkspaceDeletionTemplate,
 } from "../../src/billing-emails";
+
+import type { BillingTemplate } from "../../src/billing-emails";
 
 describe("productNameFromAppId", () => {
   it("title-cases a simple id", () => {
@@ -45,8 +54,26 @@ describe("billing email templates", () => {
     });
     expect(subject).toBe("Your Fractal Pro subscription renews soon");
     expect(html).toContain("September 10, 2026");
-    expect(html).toContain("$20.00");
-    expect(html).toContain("https://example.com/billing");
+    // No price: the plan page shows it
+    expect(html).not.toContain("$20.00");
+    expect(html).toContain(
+      '<a href="https://example.com/billing" style="color:#00a3a2">Review your plan</a>',
+    );
+  });
+
+  it("payment failed says paid features are off and links the fix", () => {
+    const { html, text } = paymentFailedTemplate({
+      productName: "Fractal",
+      planName: "Pro",
+      manageBillingUrl: "https://example.com/billing",
+    });
+    expect(html).toContain(
+      "the plan's paid features are off until a payment goes through",
+    );
+    expect(html).not.toContain("avoid any interruption");
+    expect(text).toContain(
+      "Update your payment method (https://example.com/billing) to turn them back on.",
+    );
   });
 
   it("receipt names product, amount, and date", () => {
@@ -75,10 +102,14 @@ describe("billing email templates", () => {
     expect(html).toContain("your billing settings</a>");
   });
 
-  it("leaves out the billing footer when no URL is known", () => {
-    const { html } = subscriptionCanceledTemplate({ productName: "Fractal" });
+  it("leaves out the billing footer line when no URL is known", () => {
+    const { html, text } = subscriptionCanceledTemplate({
+      productName: "Fractal",
+    });
     expect(html).not.toContain("billing settings");
-    expect(html).not.toContain("<a ");
+    // Support stays reachable either way
+    expect(html).toContain('href="mailto:support@omni.dev"');
+    expect(text).toContain("Questions? Email support@omni.dev.");
   });
 
   it("credits-exhausted says services are paused and links to a plan", () => {
@@ -148,7 +179,7 @@ describe("credit balance low template", () => {
   it("degrades without a balance or link", () => {
     const { html } = creditBalanceLowTemplate();
     expect(html).toContain("running low");
-    expect(html).not.toContain("<a href");
+    expect(html).not.toContain("Buy credits");
   });
 });
 
@@ -270,5 +301,157 @@ describe("unpaid workspace deletion template", () => {
     });
     expect(html).not.toContain("<img");
     expect(html).toContain("&lt;img");
+  });
+});
+
+describe("trial paused template", () => {
+  const billing = "https://account.omni.dev/billing";
+
+  it("says paid features are off until a card is added and links each step", () => {
+    const { subject, html, text } = trialPausedTemplate({
+      productName: "Fractal",
+      manageBillingUrl: billing,
+    });
+    expect(subject).toBe("Your Fractal trial ended, add a card to resume");
+    expect(html).toContain("paid features are off until you add");
+    expect(html).toContain("Adding a card resumes your plan");
+    expect(html).toContain(`href="${billing}"`);
+    expect(text).toContain(`Add a card to resume (${billing})`);
+    expect(text).toContain(`If you don't choose a plan (${billing})`);
+  });
+
+  it("never promises the data is kept, and warns about deletion via the Terms", () => {
+    const { html, text } = trialPausedTemplate({
+      productName: "Fractal",
+      graceDays: 30,
+      manageBillingUrl: billing,
+    });
+    expect(html).not.toContain("kept safe");
+    expect(html).not.toContain("is kept");
+    expect(html).not.toContain("apps have been paused");
+    expect(text).toContain("your workspace may be deleted later");
+    expect(text).toContain("You will get warning emails before that happens");
+    // The schedule lives in the Terms, not the email
+    expect(html).not.toContain("30");
+    expect(html).toContain('href="https://omni.dev/legal/terms"');
+    expect(text).toContain(
+      "Terms of Service (https://omni.dev/legal/terms) explain how this works",
+    );
+  });
+
+  it("reads the same for any product", () => {
+    const { html } = trialPausedTemplate({ productName: "Beacon" });
+    expect(html).toContain("Your Beacon trial has ended");
+    expect(html).not.toContain("Fractal");
+  });
+});
+
+describe("subscription canceled template", () => {
+  it("keeps access until a date still ahead", () => {
+    const { html } = subscriptionCanceledTemplate({
+      productName: "Fractal",
+      planName: "Pro",
+      accessEndsAt: "2999-12-01",
+    });
+    expect(html).toContain(
+      "Your Fractal Pro subscription has been canceled. You keep access until 2999-12-01.",
+    );
+    expect(html).not.toContain("has ended");
+  });
+
+  it("says the plan has ended for a date already past", () => {
+    const { html } = subscriptionCanceledTemplate({
+      productName: "Fractal",
+      accessEndsAt: "2020-01-01",
+    });
+    expect(html).toContain(
+      "Your Fractal subscription has been canceled, and the plan has ended.",
+    );
+    expect(html).not.toContain("keep access");
+  });
+
+  it("says the plan has ended on the day access ended", () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const { html } = subscriptionCanceledTemplate({ accessEndsAt: today });
+    expect(html).toContain("the plan has ended");
+  });
+
+  it("says the plan has ended without a date", () => {
+    expect(subscriptionCanceledTemplate().html).toContain(
+      "Your subscription has been canceled, and the plan has ended.",
+    );
+  });
+});
+
+describe("plain-text parts", () => {
+  const billing =
+    "https://account.omni.dev/billing?detail=fractal&workspace=acme";
+  const opts = { productName: "Fractal", manageBillingUrl: billing };
+
+  const templates: Record<string, BillingTemplate> = {
+    paymentFailed: paymentFailedTemplate(opts),
+    paymentReceipt: paymentReceiptTemplate(opts),
+    renewalReminder: renewalReminderTemplate(opts),
+    subscriptionCanceled: subscriptionCanceledTemplate(opts),
+    spendWarning: spendWarningTemplate(opts),
+    softLimitReached: softLimitReachedTemplate(opts),
+    spendLimitReached: spendLimitReachedTemplate(opts),
+    creditsExhausted: creditsExhaustedTemplate(opts),
+    trialPaused: trialPausedTemplate(opts),
+    trialEnding: trialEndingTemplate(opts),
+    overageChargeFailed: overageChargeFailedTemplate(opts),
+    creditPurchaseReceipt: creditPurchaseReceiptTemplate(opts),
+    creditBalanceLow: creditBalanceLowTemplate({
+      buyCreditsUrl: "https://account.omni.dev/billing?tab=ai",
+      manageBillingUrl: billing,
+    }),
+    allowanceWarning: allowanceWarningTemplate({ ...opts, allowance: "ai" }),
+    allowanceExhausted: allowanceExhaustedTemplate({
+      ...opts,
+      allowance: "requests",
+    }),
+    unpaidWorkspaceDeletion: unpaidWorkspaceDeletionTemplate({
+      ...opts,
+      daysLeft: 7,
+      primaryAction: { href: billing, label: "Choose a plan" },
+      selfServeCopy: "Download your database backups",
+      selfServeUrl: "https://fractal.omni.dev/backups",
+    }),
+  };
+
+  for (const [name, { html, text }] of Object.entries(templates)) {
+    it(`${name} lists every linked URL in its text part`, () => {
+      const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+      expect(hrefs.length).toBeGreaterThan(0);
+      for (const href of hrefs) {
+        const url = href?.replace(/^mailto:/, "") ?? "";
+        expect(text).toContain(url);
+      }
+      expect(text).not.toContain("<");
+      expect(text).not.toContain("&amp;");
+    });
+
+    it(`${name} links support and quotes no prices`, () => {
+      expect(html).toContain('href="mailto:support@omni.dev"');
+      expect(text).toContain("support@omni.dev");
+      expect(html).not.toMatch(/\$\d/);
+    });
+  }
+
+  it("writes each link as its label and URL", () => {
+    expect(
+      htmlToText(
+        '<p>Go to <a href="https://example.com/a?b=1&amp;c=2" style="x">billing</a>.</p><p>Email <a href="mailto:help@example.com">help@example.com</a></p>',
+      ),
+    ).toBe(
+      "Go to billing (https://example.com/a?b=1&c=2).\n\nEmail help@example.com",
+    );
+  });
+
+  it("links the self-serve copy in the deletion warning", () => {
+    const { html } = templates.unpaidWorkspaceDeletion as BillingTemplate;
+    expect(html).toContain(
+      'href="https://fractal.omni.dev/backups" style="color:#00a3a2">Download your database backups</a>, or write to',
+    );
   });
 });

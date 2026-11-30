@@ -6,8 +6,10 @@
  * own Stripe integration like Halo/Crystal) renders the same branded emails
  * instead of each reimplementing them.
  *
- * Pure content only: each builder returns a `{ subject, html }`. Delivery is the
- * caller's job (e.g. the notifications provider / Herald).
+ * Pure content only: each builder returns a `{ subject, html, text }`, where
+ * `text` is the plain-text part derived from the HTML (every link written out
+ * with its URL). Delivery is the caller's job (e.g. the notifications provider /
+ * Herald).
  */
 /**
  * Human-readable product name from an app id, normalized across the catalog:
@@ -18,7 +20,15 @@ export declare function productNameFromAppId(appId?: string): string | undefined
 export interface BillingTemplate {
     subject: string;
     html: string;
+    /** Plain-text part: the same copy, with every linked URL written out */
+    text: string;
 }
+/**
+ * Plain text from a template's HTML. Each link becomes "label (url)", or just
+ * the address for a mailto link that shows it, so a text-only reader still has
+ * every URL the HTML links
+ */
+export declare const htmlToText: (html: string) => string;
 /** Sent when an invoice payment fails. */
 export declare const paymentFailedTemplate: (opts?: {
     productName?: string;
@@ -44,17 +54,24 @@ export declare const renewalReminderTemplate: (opts?: {
     productName?: string;
     planName?: string;
     renewsOn?: string;
+    /**
+     * @deprecated Ignored: the email links the plan page instead of quoting a
+     * price that the catalog can change
+     */
     amount?: string;
     manageBillingUrl?: string;
 }) => BillingTemplate;
 /**
- * Sent when a subscription is canceled. States which product/plan was canceled
- * and when access ends; deliberately carries NO resubscribe CTA. A billing URL
- * only links the footer, for invoices and payment methods.
+ * Sent when a subscription is canceled, either ahead of its end or once it has
+ * ended. With an `accessEndsAt` still ahead it says access lasts until then;
+ * with one already past, or none, it says the plan has ended. Deliberately
+ * carries NO resubscribe CTA. A billing URL only links the footer, for invoices
+ * and payment methods.
  */
 export declare const subscriptionCanceledTemplate: (opts?: {
     productName?: string;
     planName?: string;
+    /** When access ends, formatted for reading, e.g. "2026-12-01" */
     accessEndsAt?: string;
     manageBillingUrl?: string;
 }) => BillingTemplate;
@@ -83,11 +100,22 @@ export declare const creditsExhaustedTemplate: (opts?: {
     productName?: string;
     manageBillingUrl?: string;
 }) => BillingTemplate;
-/** Sent when a no-card trial ends and the workspace is paused. */
+/**
+ * Sent when a no-card trial ends and the subscription is paused. Says the paid
+ * features are off until a card is added, and that a workspace left without a
+ * plan may be deleted later, after warning emails. How long it is kept lives in
+ * the Terms, never in the email, so the two cannot drift apart
+ */
 export declare const trialPausedTemplate: (opts?: {
     productName?: string;
+    /**
+     * @deprecated Ignored: how long a paused workspace is kept lives in the
+     * Terms, so the email does not state it
+     */
     graceDays?: number;
     manageBillingUrl?: string;
+    /** Terms page describing what happens to a workspace with no plan */
+    termsUrl?: string;
 }) => BillingTemplate;
 /** Sent ahead of a trial ending. */
 export declare const trialEndingTemplate: (opts?: {
@@ -196,6 +224,8 @@ export declare const unpaidWorkspaceDeletionTemplate: (opts: {
      * from the Backups tab of each database in the Fractal dashboard"
      */
     selfServeCopy?: string;
+    /** Page where the self-serve copy is made; links `selfServeCopy` */
+    selfServeUrl?: string;
     manageBillingUrl?: string;
 }) => BillingTemplate;
 export {};
