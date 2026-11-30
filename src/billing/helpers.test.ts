@@ -1,6 +1,53 @@
 import { describe, expect, it } from "bun:test";
 
-import { DEFAULT_CREDIT_COGS_MARKUP, creditsFromCostCents } from "./helpers";
+import {
+  DEFAULT_CREDIT_COGS_MARKUP,
+  creditsFromCostCents,
+  isWithinLimit,
+} from "./helpers";
+
+import type { EntitlementValue, EntitlementsResponse } from "./interface";
+
+const plan = (
+  values: Record<string, EntitlementValue>,
+): EntitlementsResponse => ({
+  billingAccountId: "acct_1",
+  entityType: "organization",
+  entityId: "org_1",
+  entitlementVersion: 1,
+  entitlements: Object.entries(values).map(([featureKey, value]) => ({
+    id: featureKey,
+    productId: "app",
+    featureKey,
+    value,
+    source: "subscription",
+    validFrom: "2026-11-01T00:00:00Z",
+    validUntil: null,
+  })),
+});
+
+describe("isWithinLimit", () => {
+  it("reads the numeric limits Aether sends", () => {
+    expect(isWithinLimit(plan({ max_items: 5 }), "max_items", 4)).toBe(true);
+    expect(isWithinLimit(plan({ max_items: 5 }), "max_items", 5)).toBe(false);
+    expect(isWithinLimit(plan({ max_items: -1 }), "max_items", 1e9)).toBe(true);
+  });
+
+  it("enforces an explicit 0, numeric or string", () => {
+    expect(isWithinLimit(plan({ max_items: 0 }), "max_items", 0)).toBe(false);
+    expect(isWithinLimit(plan({ max_items: "0" }), "max_items", 0)).toBe(false);
+  });
+
+  it("falls back to the tier default when the key is absent", () => {
+    const defaults = { max_items: { free: 1, team: 10 } };
+    expect(
+      isWithinLimit(plan({ tier: "team" }), "max_items", 5, defaults),
+    ).toBe(true);
+    expect(
+      isWithinLimit(plan({ tier: "free" }), "max_items", 5, defaults),
+    ).toBe(false);
+  });
+});
 
 describe("creditsFromCostCents", () => {
   it("defaults to the fleet markup (2.0)", () => {

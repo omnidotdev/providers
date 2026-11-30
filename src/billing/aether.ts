@@ -15,6 +15,7 @@ import type {
   CreditCheck,
   CreditDeductResult,
   CreditWriteOptions,
+  EntitlementValue,
   EntitlementsResponse,
   EntitlementsResult,
   PortalFlow,
@@ -176,7 +177,7 @@ class AetherBillingProvider implements BillingProvider {
     productId: string,
     featureKey: string,
     accessToken?: string,
-  ): Promise<string | null> {
+  ): Promise<EntitlementValue> {
     const entitlements = await this.getEntitlements(
       entityType,
       entityId,

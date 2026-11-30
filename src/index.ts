@@ -188,6 +188,7 @@ export type {
   CheckoutWithWorkspaceResponse,
   Entitlement,
   EntitlementCapResolverConfig,
+  EntitlementValue,
   EntitlementsResponse,
   EntitlementsResult,
   NoopBillingProviderConfig,

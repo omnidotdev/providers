@@ -1,9 +1,15 @@
+/**
+ * An entitlement value as the billing service sends it: raw JSON. Limits and
+ * flags arrive as numbers (`-1` unlimited, `1` on), the `tier` key as a
+ * string, so read a value by its type rather than assuming a string
+ */
+type EntitlementValue = string | number | boolean | null;
 /** Entitlement from billing service */
 type Entitlement = {
     id: string;
     productId: string;
     featureKey: string;
-    value: string | null;
+    value: EntitlementValue;
     source: string;
     validFrom: string;
     validUntil: string | null;
@@ -224,7 +230,7 @@ interface BillingProvider {
      * Check if an entity has a specific entitlement.
      * @returns The entitlement value or null if not found
      */
-    checkEntitlement(entityType: string, entityId: string, productId: string, featureKey: string, accessToken?: string): Promise<string | null>;
+    checkEntitlement(entityType: string, entityId: string, productId: string, featureKey: string, accessToken?: string): Promise<EntitlementValue>;
     /** Get available prices for an app */
     getPrices(appName: string): Promise<Price[]>;
     /**
@@ -300,4 +306,4 @@ interface BillingProvider {
     /** Close the provider connection (if stateful) */
     close?(): Promise<void>;
 }
-export type { AccountCredit, BillingProvider, ChargeReversalResult, CheckoutParams, CheckoutWithWorkspaceParams, CheckoutWithWorkspaceResponse, CreditAddResult, CreditAddType, CreditBalance, CreditCheck, CreditDeductResult, CreditWriteOptions, Entitlement, EntitlementsResponse, EntitlementsResult, PortalFlow, Price, Product, Recurring, Subscription, };
+export type { AccountCredit, BillingProvider, ChargeReversalResult, CheckoutParams, CheckoutWithWorkspaceParams, CheckoutWithWorkspaceResponse, CreditAddResult, CreditAddType, CreditBalance, CreditCheck, CreditDeductResult, CreditWriteOptions, Entitlement, EntitlementValue, EntitlementsResponse, EntitlementsResult, PortalFlow, Price, Product, Recurring, Subscription, };

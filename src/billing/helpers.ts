@@ -29,7 +29,8 @@ const isWithinLimit = (
     (e) => e.featureKey === featureKey,
   );
 
-  if (entitlement?.value) {
+  // Aether sends limits as JSON numbers, so an explicit 0 is a real cap
+  if (entitlement?.value != null && entitlement.value !== "") {
     const limit = Number(entitlement.value);
 
     // -1 or "unlimited" means no limit
@@ -43,7 +44,10 @@ const isWithinLimit = (
     const tierEntitlement = entitlements.entitlements.find(
       (e) => e.featureKey === "tier",
     );
-    const tier = tierEntitlement?.value ?? "free";
+    const tier =
+      typeof tierEntitlement?.value === "string"
+        ? tierEntitlement.value
+        : "free";
     const limit = defaultLimits[featureKey]?.[tier];
 
     if (limit === undefined || limit === -1) return true;
