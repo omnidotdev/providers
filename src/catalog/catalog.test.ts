@@ -1,9 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
 
 import {
+  BRAND_TOKENS_EXTENSION,
   PUBLIC_CATALOG_QUERY,
   fetchPublicCatalog,
   normalizePublicCatalog,
+  toBrandTokens,
 } from "./index";
 
 const sampleData = {
@@ -19,6 +21,29 @@ const sampleData = {
         slug: "runa",
         name: "Runa",
         realm: { slug: "core" },
+        logo: {
+          version: "abc123def456",
+          svg: "https://catalog-assets.fractalusercontent.com/logos/runa/abc123def456/mark.svg",
+          png: {
+            "64": "https://catalog-assets.fractalusercontent.com/logos/runa/abc123def456/mark-64.png",
+            "128":
+              "https://catalog-assets.fractalusercontent.com/logos/runa/abc123def456/mark-128.png",
+            "256":
+              "https://catalog-assets.fractalusercontent.com/logos/runa/abc123def456/mark-256.png",
+            "512":
+              "https://catalog-assets.fractalusercontent.com/logos/runa/abc123def456/mark-512.png",
+          },
+          favicon:
+            "https://catalog-assets.fractalusercontent.com/logos/runa/abc123def456/favicon.ico",
+          appleTouchIcon:
+            "https://catalog-assets.fractalusercontent.com/logos/runa/abc123def456/apple-touch-icon.png",
+          pwa: {
+            "192":
+              "https://catalog-assets.fractalusercontent.com/logos/runa/abc123def456/icon-192.png",
+            "512":
+              "https://catalog-assets.fractalusercontent.com/logos/runa/abc123def456/icon-512.png",
+          },
+        },
         releaseDate: "2025-12-21",
         status: "active",
         productDeploymentMethods: {
@@ -71,6 +96,33 @@ describe("normalizePublicCatalog", () => {
     const orin = catalog.products.find((p) => p.id === "orin");
     expect(orin?.realm).toBeNull();
     expect(orin?.status).toBe("coming_soon");
+  });
+
+  test("carries the logo kit, and leaves it absent for logo-less products", () => {
+    expect(PUBLIC_CATALOG_QUERY).toContain("brand logo");
+    const runa = catalog.products.find((p) => p.id === "runa");
+    expect(runa?.logo?.svg).toMatch(/^https:\/\/.+\/mark\.svg$/);
+    expect(runa?.logo?.png["512"]).toMatch(/mark-512\.png$/);
+    const orin = catalog.products.find((p) => p.id === "orin");
+    expect(orin?.logo).toBeUndefined();
+  });
+
+  test("converts a product into a DTCG brand-token file", () => {
+    const runa = catalog.products.find((p) => p.id === "runa");
+    expect(runa).toBeDefined();
+    const tokens = toBrandTokens({
+      ...(runa as NonNullable<typeof runa>),
+      brand: { primary: { $type: "color", $value: "#f89d00" } },
+    });
+    expect(tokens?.color.brand.primary).toEqual({
+      $type: "color",
+      $value: "#f89d00",
+    });
+    const ext = tokens?.$extensions[BRAND_TOKENS_EXTENSION];
+    expect(ext?.productId).toBe("runa");
+    expect(ext?.logo?.svg).toMatch(/mark\.svg$/);
+    // no brand color means no usable kit
+    expect(toBrandTokens(runa as NonNullable<typeof runa>)).toBeUndefined();
   });
 
   test("drops realms with no product", () => {

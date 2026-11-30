@@ -80932,7 +80932,7 @@ var PUBLIC_CATALOG_QUERY = `{
   realms(first: 100) { nodes { slug name icon tagline description } }
   products(first: 200) {
     nodes {
-      slug name icon description tagline websiteUrl docsUrl repoUrl license brand
+      slug name icon description tagline websiteUrl docsUrl repoUrl license brand logo
       selfHostable releaseDate status realm { slug }
       productDeploymentMethods { nodes { deploymentMethod { slug } } }
     }
@@ -80964,6 +80964,7 @@ var normalizePublicCatalog = (data) => {
     repoUrl: p.repoUrl ?? undefined,
     license: p.license ?? undefined,
     brand: p.brand ?? undefined,
+    logo: p.logo ?? undefined,
     selfHostable: p.selfHostable ?? undefined,
     releaseDate: p.releaseDate ?? undefined,
     status: p.status ?? undefined,
@@ -80995,6 +80996,24 @@ var normalizePublicCatalog = (data) => {
     status: l.status ?? undefined
   }));
   return { realms, products, bundles, connections };
+};
+var BRAND_TOKENS_EXTENSION = "dev.omni.brand";
+var toBrandTokens = (product) => {
+  if (!product.brand)
+    return;
+  return {
+    $description: `${product.name} brand tokens from the Omni catalog`,
+    color: { brand: { primary: product.brand.primary } },
+    $extensions: {
+      [BRAND_TOKENS_EXTENSION]: {
+        productId: product.id,
+        name: product.name,
+        ...product.tagline ? { tagline: product.tagline } : {},
+        ...product.websiteUrl ? { websiteUrl: product.websiteUrl } : {},
+        ...product.logo ? { logo: product.logo } : {}
+      }
+    }
+  };
 };
 var fetchPublicCatalog = async (options = {}) => {
   const { url = DEFAULT_GRAPHQL_URL, fetch: fetch2 = globalThis.fetch } = options;
@@ -82409,6 +82428,7 @@ var createStorageProvider = (config) => {
 export {
   AetherBillingProvider,
   BILLING_WRITE_FAILED_EVENT,
+  BRAND_TOKENS_EXTENSION,
   CENTS_PER_CREDIT,
   CREDITS_PER_USD,
   CircuitBreaker,
@@ -82490,6 +82510,7 @@ export {
   resolveAccessToken,
   safePaymentWrite,
   staffGateModeFromEnv,
+  toBrandTokens,
   usdFromCredits,
   utcDayKey,
   verifyAccessToken

@@ -67,9 +67,11 @@ export {
 } from "./brand";
 // Catalog
 export {
+  BRAND_TOKENS_EXTENSION,
   PUBLIC_CATALOG_QUERY,
   fetchPublicCatalog,
   normalizePublicCatalog,
+  toBrandTokens,
 } from "./catalog";
 // Events
 export {
@@ -199,7 +201,9 @@ export type {
 } from "./billing";
 export type { OmniSocial } from "./brand";
 export type {
+  BrandTokens,
   FetchPublicCatalogOptions,
+  ProductLogo,
   PublicBundle,
   PublicCatalog,
   PublicConnection,

@@ -13,7 +13,7 @@
  * this throws on a failed fetch.
  */
 /** The public catalog surface. `products` is `is_public`-filtered server-side. */
-export declare const PUBLIC_CATALOG_QUERY = "{\n  realms(first: 100) { nodes { slug name icon tagline description } }\n  products(first: 200) {\n    nodes {\n      slug name icon description tagline websiteUrl docsUrl repoUrl license brand\n      selfHostable releaseDate status realm { slug }\n      productDeploymentMethods { nodes { deploymentMethod { slug } } }\n    }\n  }\n  bundles(first: 50) {\n    nodes {\n      slug name description appGrants monthlyPrice yearlyPrice\n      monthlyAiCredits\n    }\n  }\n  productLinks(first: 1000) {\n    nodes {\n      slug sourceProduct { slug } targetProduct { slug } description status\n      productLinkRelations { nodes { relationType { slug } } }\n    }\n  }\n}";
+export declare const PUBLIC_CATALOG_QUERY = "{\n  realms(first: 100) { nodes { slug name icon tagline description } }\n  products(first: 200) {\n    nodes {\n      slug name icon description tagline websiteUrl docsUrl repoUrl license brand logo\n      selfHostable releaseDate status realm { slug }\n      productDeploymentMethods { nodes { deploymentMethod { slug } } }\n    }\n  }\n  bundles(first: 50) {\n    nodes {\n      slug name description appGrants monthlyPrice yearlyPrice\n      monthlyAiCredits\n    }\n  }\n  productLinks(first: 1000) {\n    nodes {\n      slug sourceProduct { slug } targetProduct { slug } description status\n      productLinkRelations { nodes { relationType { slug } } }\n    }\n  }\n}";
 export interface PublicRealm {
     slug: string;
     name: string;
@@ -39,6 +39,26 @@ export interface ColorToken {
 export interface ProductBrand {
     primary: ColorToken;
 }
+/**
+ * A product's generated logo kit. Every value is an absolute, content-hashed
+ * URL (a changed logo gets new URLs), so the files are safe to cache forever.
+ */
+export interface ProductLogo {
+    /** Content hash of the logo master; changes whenever the logo changes. */
+    version: string;
+    /** Vector mark in the brand color (absent when the master is raster). */
+    svg?: string;
+    /** Single-color vector mark, when one exists. */
+    mono?: string;
+    /** Transparent PNG renders of the mark, keyed by pixel size. */
+    png: Record<"64" | "128" | "256" | "512", string>;
+    /** Multi-size favicon (16, 32, 48). */
+    favicon: string;
+    /** 180px icon on a white tile for iOS home screens. */
+    appleTouchIcon: string;
+    /** PWA manifest icons, keyed by pixel size. */
+    pwa: Record<"192" | "512", string>;
+}
 export interface PublicProduct {
     id: string;
     name: string;
@@ -53,6 +73,8 @@ export interface PublicProduct {
     license?: string;
     /** W3C design-token brand palette, absent until the product authors one. */
     brand?: ProductBrand;
+    /** Logo kit, absent until the product has a logo (fall back to `icon`). */
+    logo?: ProductLogo;
     selfHostable?: boolean;
     /** ISO release date. Absent means the product has not launched yet. */
     releaseDate?: string;
@@ -109,6 +131,7 @@ interface CatalogGqlData {
         repoUrl?: string | null;
         license?: string | null;
         brand?: ProductBrand | null;
+        logo?: ProductLogo | null;
         selfHostable?: boolean | null;
         releaseDate?: string | null;
         status?: string | null;
@@ -149,6 +172,40 @@ interface CatalogGqlData {
 }
 /** Normalize the raw GraphQL catalog payload into flat arrays. */
 export declare const normalizePublicCatalog: (data: CatalogGqlData) => PublicCatalog;
+/** Namespace for Omni catalog data inside a DTCG `$extensions` block. */
+export declare const BRAND_TOKENS_EXTENSION = "dev.omni.brand";
+/**
+ * A product's brand as a W3C Design Tokens (DTCG) file: the brand color as a
+ * token, plus the product identity and logo kit under a namespaced
+ * `$extensions` entry (the DTCG spec has no asset type, so tools that don't
+ * know the namespace simply ignore it). The same shape Aura imports and the
+ * omni.dev brand page offers for download.
+ *
+ * @see https://tr.designtokens.org/format
+ */
+export interface BrandTokens {
+    $description: string;
+    color: {
+        brand: {
+            primary: ColorToken;
+        };
+    };
+    $extensions: {
+        [BRAND_TOKENS_EXTENSION]: {
+            productId: string;
+            name: string;
+            tagline?: string;
+            websiteUrl?: string;
+            logo?: ProductLogo;
+        };
+    };
+}
+/**
+ * Convert a catalog product into its DTCG brand-token file. Returns undefined
+ * for a product without a brand color, since a token file without its
+ * primary token is not a usable brand kit.
+ */
+export declare const toBrandTokens: (product: PublicProduct) => BrandTokens | undefined;
 export interface FetchPublicCatalogOptions {
     /** GraphQL endpoint. Defaults to the production omni-api. */
     url?: string;

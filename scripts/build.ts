@@ -109,6 +109,13 @@ const entries = [
     external: [] as string[],
   },
   {
+    entrypoint: "./src/brand-sync/index.ts",
+    outdir: "./build/brand-sync",
+    // Dev-time script helper: writes a product's logo kit to disk (node:fs)
+    target: "node" as const,
+    external: [] as string[],
+  },
+  {
     entrypoint: "./src/catalog/index.ts",
     outdir: "./build/catalog",
     // Fetch + pure normalization; safe in both browser and server consumers
