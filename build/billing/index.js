@@ -592,7 +592,7 @@ var createEntitlementCapResolver = ({
       if (!response)
         return fallbackCredits;
       const entitlement = response.entitlements.find((e) => e.featureKey === featureKey);
-      const parsed = Number.parseInt(entitlement?.value ?? "", 10);
+      const parsed = Number.parseInt(String(entitlement?.value ?? ""), 10);
       return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallbackCredits;
     } catch {
       return fallbackCredits;
@@ -609,7 +609,7 @@ var isWithinLimit = (entitlements, featureKey, currentCount, defaultLimits) => {
     return currentCount < freeLimit;
   }
   const entitlement = entitlements.entitlements.find((e) => e.featureKey === featureKey);
-  if (entitlement?.value) {
+  if (entitlement?.value != null && entitlement.value !== "") {
     const limit = Number(entitlement.value);
     if (limit === -1 || Number.isNaN(limit))
       return true;
@@ -617,7 +617,7 @@ var isWithinLimit = (entitlements, featureKey, currentCount, defaultLimits) => {
   }
   if (defaultLimits) {
     const tierEntitlement = entitlements.entitlements.find((e) => e.featureKey === "tier");
-    const tier = tierEntitlement?.value ?? "free";
+    const tier = typeof tierEntitlement?.value === "string" ? tierEntitlement.value : "free";
     const limit = defaultLimits[featureKey]?.[tier];
     if (limit === undefined || limit === -1)
       return true;

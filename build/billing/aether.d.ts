@@ -1,4 +1,4 @@
-import type { AccountCredit, BillingProvider, ChargeReversalResult, CheckoutParams, CheckoutWithWorkspaceParams, CheckoutWithWorkspaceResponse, CreditAddResult, CreditAddType, CreditBalance, CreditCheck, CreditDeductResult, CreditWriteOptions, EntitlementsResponse, EntitlementsResult, PortalFlow, Price, Subscription } from "./interface";
+import type { AccountCredit, BillingProvider, ChargeReversalResult, CheckoutParams, CheckoutWithWorkspaceParams, CheckoutWithWorkspaceResponse, CreditAddResult, CreditAddType, CreditBalance, CreditCheck, CreditDeductResult, CreditWriteOptions, EntitlementValue, EntitlementsResponse, EntitlementsResult, PortalFlow, Price, Subscription } from "./interface";
 type AetherBillingProviderConfig = {
     /** Aether billing service base URL */
     baseUrl?: string;
@@ -43,7 +43,7 @@ declare class AetherBillingProvider implements BillingProvider {
      *    or a thrown request). The caller decides whether to fail open or closed.
      */
     getEntitlementsResult(entityType: string, entityId: string, productId?: string, _accessToken?: string): Promise<EntitlementsResult>;
-    checkEntitlement(entityType: string, entityId: string, productId: string, featureKey: string, accessToken?: string): Promise<string | null>;
+    checkEntitlement(entityType: string, entityId: string, productId: string, featureKey: string, accessToken?: string): Promise<EntitlementValue>;
     getPrices(appName: string): Promise<Price[]>;
     createCheckoutSession(params: CheckoutParams): Promise<string>;
     createCheckoutWithWorkspace(params: CheckoutWithWorkspaceParams): Promise<CheckoutWithWorkspaceResponse>;

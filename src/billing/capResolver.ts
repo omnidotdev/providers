@@ -66,7 +66,7 @@ const createEntitlementCapResolver = ({
         (e) => e.featureKey === featureKey,
       );
 
-      const parsed = Number.parseInt(entitlement?.value ?? "", 10);
+      const parsed = Number.parseInt(String(entitlement?.value ?? ""), 10);
 
       // a non-negative integer is a real cap; anything else degrades to fallback
       return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallbackCredits;

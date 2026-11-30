@@ -11,6 +11,7 @@ import type {
   CreditCheck,
   CreditDeductResult,
   CreditWriteOptions,
+  EntitlementValue,
   EntitlementsResponse,
   EntitlementsResult,
   PortalFlow,
@@ -53,7 +54,7 @@ class NoopBillingProvider implements BillingProvider {
     _productId: string,
     _featureKey: string,
     _accessToken?: string,
-  ): Promise<string | null> {
+  ): Promise<EntitlementValue> {
     return null;
   }
 

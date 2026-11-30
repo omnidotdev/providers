@@ -87,6 +87,7 @@ export type {
   CheckoutWithWorkspaceParams,
   CheckoutWithWorkspaceResponse,
   Entitlement,
+  EntitlementValue,
   EntitlementsResponse,
   EntitlementsResult,
   PortalFlow,
