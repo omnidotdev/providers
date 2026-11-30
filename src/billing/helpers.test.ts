@@ -38,6 +38,32 @@ describe("isWithinLimit", () => {
     expect(isWithinLimit(plan({ max_items: "0" }), "max_items", 0)).toBe(false);
   });
 
+  it("never lifts the cap on a value that is not a limit", () => {
+    const defaults = { max_items: { free: 1, team: 10 } };
+    for (const value of ["lots", "", true, -7, Number.NaN]) {
+      expect(
+        isWithinLimit(
+          plan({ tier: "free", max_items: value }),
+          "max_items",
+          5,
+          defaults,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("reads the string sentinels", () => {
+    expect(
+      isWithinLimit(plan({ max_items: "unlimited" }), "max_items", 1e9),
+    ).toBe(true);
+    expect(isWithinLimit(plan({ max_items: "-1" }), "max_items", 1e9)).toBe(
+      true,
+    );
+    expect(isWithinLimit(plan({ max_items: " 5 " }), "max_items", 5)).toBe(
+      false,
+    );
+  });
+
   it("falls back to the tier default when the key is absent", () => {
     const defaults = { max_items: { free: 1, team: 10 } };
     expect(
