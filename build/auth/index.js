@@ -3350,6 +3350,29 @@ var createOrganizationHydrator = (config) => {
 };
 
 // src/auth/token.ts
+var TOKEN_RETRY_DELAYS_MS = [300, 1200];
+var TOKEN_RETRY_WINDOW_MS = 20000;
+var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function isOpaqueTokenFailure(err) {
+  if (err == null || typeof err !== "object" || !("body" in err))
+    return false;
+  const body = err.body;
+  return typeof body === "object" && body !== null && body.code === "FAILED_TO_GET_ACCESS_TOKEN";
+}
+async function getAccessTokenWithRetry(getAccessToken, delaysMs) {
+  const startedAt = Date.now();
+  for (let attempt = 0;; attempt++) {
+    try {
+      return await getAccessToken();
+    } catch (err) {
+      const delay = delaysMs[attempt];
+      if (delay === undefined || !isOpaqueTokenFailure(err) || Date.now() - startedAt + delay > TOKEN_RETRY_WINDOW_MS) {
+        throw err;
+      }
+      await sleep(delay);
+    }
+  }
+}
 function isIdTokenExpired(token, bufferMs) {
   try {
     const payload = JSON.parse(atob(token.split(".")[1]));
@@ -3360,7 +3383,7 @@ function isIdTokenExpired(token, bufferMs) {
   }
 }
 async function ensureFreshAccessToken(config) {
-  const result = await config.getAccessToken();
+  const result = await getAccessTokenWithRetry(config.getAccessToken, config.retryDelaysMs ?? TOKEN_RETRY_DELAYS_MS);
   if (result?.accessToken) {
     return result;
   }
@@ -3383,9 +3406,8 @@ function isInvalidGrant(err) {
   if (err instanceof Error && "cause" in err && typeof err.cause === "object" && err.cause !== null && "error" in err.cause && err.cause.error === "invalid_grant") {
     return true;
   }
-  if ("body" in err && typeof err.body === "object" && err.body?.code === "FAILED_TO_GET_ACCESS_TOKEN") {
+  if (isOpaqueTokenFailure(err))
     return true;
-  }
   return false;
 }
 
