@@ -5,7 +5,9 @@
  * Omni's Gatekeeper as a public, secretless OAuth client via in-browser
  * Authorization Code + PKCE (the aspen-editor pattern), stores the resulting
  * access token, and sends it as a bearer to the product API, which resolves it
- * against Gatekeeper's userinfo exactly like the rest of the fleet. Only the
+ * against Gatekeeper's userinfo exactly like the rest of the fleet. Access
+ * tokens are short-lived, so the refresh token issued with them (rotated on
+ * every use) renews the sign-in when the access token runs out. Only the
  * managed path needs this; BYOK and local work stay anonymous and never touch it.
  *
  * Everything product-specific is injected through `ManagedAiAuthConfig`: the
@@ -57,6 +59,12 @@ export interface ManagedAiAuthConfig {
     fetchImpl?: typeof fetch;
     /** Injectable clock (epoch ms), defaults to Date.now. */
     now?: () => number;
+    /**
+     * Wait (ms) before retrying a renewal that failed for a passing reason,
+     * defaults to 2 seconds (inside Gatekeeper's 30 second refresh-token reuse
+     * grace)
+     */
+    refreshRetryMs?: number;
 }
 /** The outcome of completing the OAuth redirect. */
 export type CallbackResult = {
@@ -69,7 +77,7 @@ export type CallbackResult = {
 export interface ManagedAiAuth {
     /** Whether Omni sign-in is configured for this deployment (base URL present). */
     isConfigured(): boolean;
-    /** Whether a valid (unexpired) access token is present. */
+    /** Whether a valid (unexpired) access token, or a refresh token to renew one, is present. */
     isSignedIn(): boolean;
     /** Subscribe to auth-state changes; returns an unsubscribe. For useSyncExternalStore. */
     subscribe(listener: () => void): () => void;
@@ -77,9 +85,12 @@ export interface ManagedAiAuth {
     signIn(): Promise<void>;
     /** Complete the OAuth redirect on the callback route. */
     completeCallback(search: string): Promise<CallbackResult>;
-    /** Forget the stored token. */
+    /** Forget the stored token and revoke its refresh token. */
     signOut(): Promise<void>;
-    /** The current access token for a managed call, or null when signed out or expired. */
+    /**
+     * The current access token for a managed call, renewed with the refresh token
+     * when it has run out, or null when signed out
+     */
     getAccessToken(): Promise<string | null>;
 }
 /**

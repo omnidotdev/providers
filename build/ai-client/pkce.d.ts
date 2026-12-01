@@ -7,8 +7,13 @@
  * helpers do no I/O so they are unit-tested directly; the browser plumbing
  * (storage, redirect, token POST) lives in `session.ts`, which composes these.
  */
-/** Scopes the managed path requests. userinfo (which product APIs call) needs openid. */
-export declare const OAUTH_SCOPE = "openid profile email";
+/**
+ * Scopes the managed path requests. userinfo (which product APIs call) needs
+ * openid; offline_access gets a refresh token, so the sign-in renews itself
+ * after the short-lived access token expires instead of sending the person
+ * back through sign-in
+ */
+export declare const OAUTH_SCOPE = "openid profile email offline_access";
 /** Base64url-encode bytes without padding (RFC 4648 url-safe alphabet). */
 export declare const base64UrlEncode: (bytes: Uint8Array) => string;
 /** A cryptographically-random base64url string from `byteLength` random bytes. */
@@ -57,11 +62,19 @@ interface TokenRequestInput {
 }
 /** Build the form-urlencoded body for the token exchange (public client, no secret). */
 export declare const buildTokenRequestBody: ({ clientId, redirectUri, code, codeVerifier, }: TokenRequestInput) => string;
+interface RefreshRequestInput {
+    clientId: string;
+    refreshToken: string;
+}
+/** Build the form-urlencoded body for a refresh-token grant (public client, no secret). */
+export declare const buildRefreshRequestBody: ({ clientId, refreshToken, }: RefreshRequestInput) => string;
 /** A parsed token-endpoint response, or null when it carries no access token. */
 export interface ParsedTokenResponse {
     accessToken: string;
     /** Lifetime in seconds, when the endpoint reports it. */
     expiresIn: number | null;
+    /** Refresh token, when the endpoint issued one (rotated on every refresh). */
+    refreshToken: string | null;
 }
 /** Pull the access token (and optional lifetime) out of a token-endpoint JSON body. */
 export declare const parseTokenResponse: (body: unknown) => ParsedTokenResponse | null;

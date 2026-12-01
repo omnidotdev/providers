@@ -5,7 +5,9 @@
  * Omni's Gatekeeper as a public, secretless OAuth client via in-browser
  * Authorization Code + PKCE (the aspen-editor pattern), stores the resulting
  * access token, and sends it as a bearer to the product API, which resolves it
- * against Gatekeeper's userinfo exactly like the rest of the fleet. Only the
+ * against Gatekeeper's userinfo exactly like the rest of the fleet. Access
+ * tokens are short-lived, so the refresh token issued with them (rotated on
+ * every use) renews the sign-in when the access token runs out. Only the
  * managed path needs this; BYOK and local work stay anonymous and never touch it.
  *
  * Everything product-specific is injected through `ManagedAiAuthConfig`: the
@@ -17,6 +19,7 @@
 import {
   OAUTH_SCOPE,
   buildAuthorizeUrl,
+  buildRefreshRequestBody,
   buildTokenRequestBody,
   codeChallengeS256,
   parseCallbackParams,
@@ -70,12 +73,20 @@ export interface ManagedAiAuthConfig {
   fetchImpl?: typeof fetch;
   /** Injectable clock (epoch ms), defaults to Date.now. */
   now?: () => number;
+  /**
+   * Wait (ms) before retrying a renewal that failed for a passing reason,
+   * defaults to 2 seconds (inside Gatekeeper's 30 second refresh-token reuse
+   * grace)
+   */
+  refreshRetryMs?: number;
 }
 
 interface StoredToken {
   accessToken: string;
   /** Epoch ms, or null when the endpoint reported no lifetime. */
   expiresAt: number | null;
+  /** Renews the access token; replaced on every refresh. Absent on older entries */
+  refreshToken?: string | null;
 }
 
 interface FlowState {
@@ -93,7 +104,7 @@ export type CallbackResult =
 export interface ManagedAiAuth {
   /** Whether Omni sign-in is configured for this deployment (base URL present). */
   isConfigured(): boolean;
-  /** Whether a valid (unexpired) access token is present. */
+  /** Whether a valid (unexpired) access token, or a refresh token to renew one, is present. */
   isSignedIn(): boolean;
   /** Subscribe to auth-state changes; returns an unsubscribe. For useSyncExternalStore. */
   subscribe(listener: () => void): () => void;
@@ -101,14 +112,51 @@ export interface ManagedAiAuth {
   signIn(): Promise<void>;
   /** Complete the OAuth redirect on the callback route. */
   completeCallback(search: string): Promise<CallbackResult>;
-  /** Forget the stored token. */
+  /** Forget the stored token and revoke its refresh token. */
   signOut(): Promise<void>;
-  /** The current access token for a managed call, or null when signed out or expired. */
+  /**
+   * The current access token for a managed call, renewed with the refresh token
+   * when it has run out, or null when signed out
+   */
   getAccessToken(): Promise<string | null>;
 }
 
 /** Treat a token as expired this many ms early, so an in-flight request does not race expiry. */
 const EXPIRY_SKEW_MS = 5_000;
+
+/** Renew a refreshable token this many ms before it expires. */
+const REFRESH_AHEAD_MS = 60_000;
+
+/**
+ * Wait before retrying a renewal that failed for a passing reason (a network
+ * or server error). Well inside Gatekeeper's 30 second refresh-token reuse
+ * grace, so a retry after a renewal whose answer was lost still renews
+ */
+const DEFAULT_REFRESH_RETRY_MS = 2_000;
+
+/**
+ * A renewal request is abandoned after this long, and no retry starts once
+ * this much time has passed since the first attempt was sent: a slow attempt
+ * may already have rotated the refresh token, and a retry replaying it after
+ * the 30 second reuse grace would end the sign-in
+ */
+const REFRESH_TIMEOUT_MS = 10_000;
+const REFRESH_RETRY_WINDOW_MS = 20_000;
+
+/**
+ * Whether a token endpoint refusal means the refresh token is dead (expired,
+ * revoked, or the account signed out), as opposed to a passing failure
+ * @param response - The token endpoint's non-ok answer
+ */
+const isInvalidGrant = async (response: Response): Promise<boolean> => {
+  if (response.status !== 400 && response.status !== 401) return false;
+  try {
+    const body = (await response.json()) as { error?: unknown };
+    return body.error === "invalid_grant";
+  } catch {
+    return false;
+  }
+};
 
 /** Read + parse a JSON value from a store, tolerating private mode or bad data. */
 const readJson = <T>(store: KeyValueStore, key: string): T | null => {
@@ -156,14 +204,43 @@ export const createManagedAiAuth = (
     for (const listener of listeners) listener();
   };
 
-  const readToken = (): StoredToken | null => {
+  const tokenEndpoint = (path: string): string =>
+    `${(config.authBaseUrl as string).replace(/\/+$/, "")}${path}`;
+
+  /** The stored token, whether or not its access token is still live */
+  const readStored = (): StoredToken | null => {
     const token = readJson<StoredToken>(config.tokenStore, tokenKey);
-    if (!token?.accessToken) return null;
-    if (token.expiresAt !== null && now() >= token.expiresAt - EXPIRY_SKEW_MS) {
-      removeKey(config.tokenStore, tokenKey);
-      return null;
-    }
-    return token;
+    return token?.accessToken ? token : null;
+  };
+
+  /** Whether the stored access token is usable for at least `aheadMs` more */
+  const isLive = (token: StoredToken, aheadMs: number): boolean =>
+    token.expiresAt === null || now() < token.expiresAt - aheadMs;
+
+  /**
+   * The stored token when it can still be used: a live access token, or a
+   * refresh token to renew one. An expired token with nothing to renew it is
+   * dropped
+   */
+  const readToken = (): StoredToken | null => {
+    const token = readStored();
+    if (!token) return null;
+    if (isLive(token, EXPIRY_SKEW_MS) || token.refreshToken) return token;
+    removeKey(config.tokenStore, tokenKey);
+    return null;
+  };
+
+  const storeTokens = (
+    parsed: NonNullable<ReturnType<typeof parseTokenResponse>>,
+  ): void => {
+    const stored: StoredToken = {
+      accessToken: parsed.accessToken,
+      expiresAt:
+        parsed.expiresIn !== null ? now() + parsed.expiresIn * 1_000 : null,
+      refreshToken: parsed.refreshToken,
+    };
+    writeJson(config.tokenStore, tokenKey, stored);
+    notify();
   };
 
   const exchangeAndStore = async (
@@ -173,19 +250,16 @@ export const createManagedAiAuth = (
   ): Promise<boolean> => {
     let parsed: ReturnType<typeof parseTokenResponse>;
     try {
-      const response = await doFetch(
-        `${(config.authBaseUrl as string).replace(/\/+$/, "")}/oauth2/token`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: buildTokenRequestBody({
-            clientId: config.clientId,
-            redirectUri: redirect,
-            code,
-            codeVerifier,
-          }),
-        },
-      );
+      const response = await doFetch(tokenEndpoint("/oauth2/token"), {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: buildTokenRequestBody({
+          clientId: config.clientId,
+          redirectUri: redirect,
+          code,
+          codeVerifier,
+        }),
+      });
       if (!response.ok) return false;
       parsed = parseTokenResponse(await response.json());
     } catch {
@@ -193,14 +267,89 @@ export const createManagedAiAuth = (
     }
     if (!parsed) return false;
 
-    const stored: StoredToken = {
-      accessToken: parsed.accessToken,
-      expiresAt:
-        parsed.expiresIn !== null ? now() + parsed.expiresIn * 1_000 : null,
-    };
-    writeJson(config.tokenStore, tokenKey, stored);
-    notify();
+    storeTokens(parsed);
     return true;
+  };
+
+  /** The refresh in flight, shared so concurrent calls rotate the token once */
+  let refreshing: Promise<string | null> | null = null;
+
+  /**
+   * One renewal attempt: the new access token, `"dead"` when the token
+   * endpoint refused the refresh token (`invalid_grant`), or null for a
+   * passing failure
+   */
+  const attemptRefresh = async (
+    refreshToken: string,
+  ): Promise<string | "dead" | null> => {
+    try {
+      const response = await doFetch(tokenEndpoint("/oauth2/token"), {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: buildRefreshRequestBody({
+          clientId: config.clientId,
+          refreshToken,
+        }),
+        signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+      });
+
+      if (!response.ok) return (await isInvalidGrant(response)) ? "dead" : null;
+
+      const parsed = parseTokenResponse(await response.json());
+      if (!parsed) return null;
+
+      // A renewal that does not rotate the refresh token keeps the old one
+      storeTokens({
+        ...parsed,
+        refreshToken: parsed.refreshToken ?? refreshToken,
+      });
+      return parsed.accessToken;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Renew the access token with the refresh token. A refused refresh token
+   * (`invalid_grant`: expired, revoked, or the account signed out) ends the
+   * sign-in; a passing failure is retried once shortly after, then kept for
+   * the next call to retry
+   */
+  const refresh = (refreshToken: string): Promise<string | null> => {
+    refreshing ??= (async () => {
+      try {
+        const startedAt = now();
+        const retryMs = config.refreshRetryMs ?? DEFAULT_REFRESH_RETRY_MS;
+        let result = await attemptRefresh(refreshToken);
+        if (
+          result === null &&
+          now() - startedAt + retryMs <= REFRESH_RETRY_WINDOW_MS
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, retryMs));
+          // Another tab may have renewed the sign-in meanwhile
+          const current = readStored();
+          if (current?.refreshToken !== refreshToken) {
+            return current?.accessToken ?? null;
+          }
+          result = await attemptRefresh(refreshToken);
+        }
+
+        if (result === "dead") {
+          // Another tab may have renewed the sign-in meanwhile; keep its tokens
+          if (readStored()?.refreshToken === refreshToken) {
+            removeKey(config.tokenStore, tokenKey);
+            notify();
+          }
+          return null;
+        }
+
+        return result;
+      } finally {
+        refreshing = null;
+      }
+    })();
+
+    return refreshing;
   };
 
   return {
@@ -290,12 +439,46 @@ export const createManagedAiAuth = (
     },
 
     async signOut() {
+      const refreshToken = readStored()?.refreshToken;
       removeKey(config.tokenStore, tokenKey);
       notify();
+
+      // Revoke the refresh token too, so a copy of it cannot renew the sign-in.
+      // Best effort: the local sign-out already happened
+      if (!refreshToken || !config.authBaseUrl) return;
+      try {
+        await doFetch(tokenEndpoint("/oauth2/revoke"), {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            token: refreshToken,
+            token_type_hint: "refresh_token",
+            client_id: config.clientId,
+          }).toString(),
+        });
+      } catch {
+        // Unreachable identity service; the token still expires on its own
+      }
     },
 
     async getAccessToken() {
-      return readToken()?.accessToken ?? null;
+      const token = readToken();
+      if (!token) return null;
+
+      // Renew a little early, so a managed call never carries a token that
+      // expires on the way
+      const aheadMs = token.refreshToken ? REFRESH_AHEAD_MS : EXPIRY_SKEW_MS;
+      if (isLive(token, aheadMs)) return token.accessToken;
+      if (!token.refreshToken || !config.authBaseUrl) return null;
+
+      // A renewal that failed for a passing reason still leaves an access
+      // token that has not expired usable
+      const renewed = await refresh(token.refreshToken);
+      if (renewed) return renewed;
+      const current = readToken();
+      return current && isLive(current, EXPIRY_SKEW_MS)
+        ? current.accessToken
+        : null;
     },
   };
 };

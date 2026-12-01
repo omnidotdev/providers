@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   base64UrlEncode,
   buildAuthorizeUrl,
+  buildRefreshRequestBody,
   buildTokenRequestBody,
   codeChallengeS256,
   parseCallbackParams,
@@ -118,17 +119,40 @@ describe("buildTokenRequestBody", () => {
   });
 });
 
+describe("buildRefreshRequestBody", () => {
+  test("builds a secretless refresh-token grant", () => {
+    const form = new URLSearchParams(
+      buildRefreshRequestBody({ clientId: "client-1", refreshToken: "rt" }),
+    );
+    expect(form.get("grant_type")).toBe("refresh_token");
+    expect(form.get("refresh_token")).toBe("rt");
+    expect(form.get("client_id")).toBe("client-1");
+    expect(form.has("client_secret")).toBe(false);
+  });
+});
+
 describe("parseTokenResponse", () => {
   test("pulls the access token and lifetime", () => {
     expect(
       parseTokenResponse({ access_token: "tok", expires_in: 3600 }),
-    ).toEqual({ accessToken: "tok", expiresIn: 3600 });
+    ).toEqual({ accessToken: "tok", expiresIn: 3600, refreshToken: null });
+  });
+
+  test("pulls the refresh token when one is issued", () => {
+    expect(
+      parseTokenResponse({
+        access_token: "tok",
+        expires_in: 900,
+        refresh_token: "rt",
+      }),
+    ).toEqual({ accessToken: "tok", expiresIn: 900, refreshToken: "rt" });
   });
 
   test("tolerates a missing lifetime", () => {
     expect(parseTokenResponse({ access_token: "tok" })).toEqual({
       accessToken: "tok",
       expiresIn: null,
+      refreshToken: null,
     });
   });
 
