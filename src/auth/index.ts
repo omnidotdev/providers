@@ -1,6 +1,11 @@
 export { createAuthCache } from "./cache";
 export { extractOrgClaims } from "./claims";
 export {
+  GATEKEEPER_CLIENT_IP_HEADER,
+  GATEKEEPER_FORWARDER_HEADER,
+  gatekeeperForwardingHeaders,
+} from "./gatekeeperForwarding";
+export {
   GatekeeperOrgClient,
   GatekeeperOrgError,
   formatRelativeTime,
@@ -32,6 +37,7 @@ export {
 } from "./workspaceLinks";
 
 export type { AuthCache, AuthCacheConfig, CachedAuthData } from "./cache";
+export type { GatekeeperForwarder } from "./gatekeeperForwarding";
 export type {
   GatekeeperInvitation,
   GatekeeperMember,

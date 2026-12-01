@@ -1,5 +1,6 @@
 export { createAuthCache } from "./cache";
 export { extractOrgClaims } from "./claims";
+export { GATEKEEPER_CLIENT_IP_HEADER, GATEKEEPER_FORWARDER_HEADER, gatekeeperForwardingHeaders, } from "./gatekeeperForwarding";
 export { GatekeeperOrgClient, GatekeeperOrgError, formatRelativeTime, getInviteTimeInfo, isInvitationExpired, validateInvitation, } from "./gatekeeperOrg";
 export { createGetAuth } from "./getAuth";
 export { buildIdpLogoutUrl } from "./idpLogout";
@@ -14,6 +15,7 @@ export { ensureFreshAccessToken, isIdTokenExpired, isInvalidGrant, } from "./tok
 export { OMNI_CLAIMS_NAMESPACE } from "./types";
 export { normalizeWorkspaceLinks, publicWorkspaceLinks, } from "./workspaceLinks";
 export type { AuthCache, AuthCacheConfig, CachedAuthData } from "./cache";
+export type { GatekeeperForwarder } from "./gatekeeperForwarding";
 export type { GatekeeperInvitation, GatekeeperMember, GatekeeperMemberRole, GatekeeperOrganization, InvitationValidationResult, InviteTimeInfo, ValidateInvitationParams, } from "./gatekeeperOrg";
 export type { BetterAuthApi, GetAuthConfig, GetAuthOptions, GetAuthSession, ResolveRowIdFn, ResolveRowIdParams, SetCookieFn, } from "./getAuth";
 export type { IdpLogoutConfig } from "./idpLogout";

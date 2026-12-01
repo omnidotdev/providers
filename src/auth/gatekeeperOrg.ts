@@ -1,5 +1,7 @@
+import { gatekeeperForwardingHeaders } from "./gatekeeperForwarding";
 import { normalizeWorkspaceLinks } from "./workspaceLinks";
 
+import type { GatekeeperForwarder } from "./gatekeeperForwarding";
 import type { WorkspaceLink } from "./types";
 
 /** Organization management types returned by Gatekeeper */
@@ -101,9 +103,20 @@ const slugify = (name: string): string =>
  */
 class GatekeeperOrgClient {
   private baseUrl: string;
+  private forwarder: GatekeeperForwarder | undefined;
 
-  constructor(baseUrl: string) {
+  /**
+   * @param baseUrl - Gatekeeper's base URL
+   * @param options.forwarder - The app's OAuth client credentials and the
+   * current request's client IP, so each user call carries the user's IP for
+   * Gatekeeper's per-IP limits (see `gatekeeperForwardingHeaders`)
+   */
+  constructor(
+    baseUrl: string,
+    options: { forwarder?: GatekeeperForwarder } = {},
+  ) {
     this.baseUrl = baseUrl;
+    this.forwarder = options.forwarder;
   }
 
   /** Build authorization and origin headers */
@@ -114,6 +127,7 @@ class GatekeeperOrgClient {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${accessToken}`,
       Origin: this.baseUrl,
+      ...gatekeeperForwardingHeaders(this.forwarder),
     };
 
     if (json) {

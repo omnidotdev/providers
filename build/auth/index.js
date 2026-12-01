@@ -2976,6 +2976,25 @@ var OMNI_CLAIMS_NAMESPACE = "https://manifold.omni.dev/@omni/claims/organization
 // src/auth/claims.ts
 var readOrgClaims = (claims) => claims[OMNI_CLAIMS_NAMESPACE];
 var extractOrgClaims = (claims) => readOrgClaims(claims) ?? [];
+// src/auth/gatekeeperForwarding.ts
+var GATEKEEPER_CLIENT_IP_HEADER = "x-gatekeeper-client-ip";
+var GATEKEEPER_FORWARDER_HEADER = "x-gatekeeper-forwarder";
+var gatekeeperForwardingHeaders = (forwarder) => {
+  if (!forwarder?.clientId || !forwarder.clientSecret)
+    return {};
+  let clientIp;
+  try {
+    clientIp = forwarder.clientIp()?.trim() || undefined;
+  } catch {
+    return {};
+  }
+  if (!clientIp)
+    return {};
+  return {
+    [GATEKEEPER_CLIENT_IP_HEADER]: clientIp,
+    [GATEKEEPER_FORWARDER_HEADER]: `Basic ${btoa(`${forwarder.clientId}:${forwarder.clientSecret}`)}`
+  };
+};
 // src/auth/workspaceLinks.ts
 var normalizeWorkspaceLinks = (raw) => {
   let value = raw;
@@ -3024,13 +3043,16 @@ var slugify = (name) => name.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-
 
 class GatekeeperOrgClient {
   baseUrl;
-  constructor(baseUrl) {
+  forwarder;
+  constructor(baseUrl, options = {}) {
     this.baseUrl = baseUrl;
+    this.forwarder = options.forwarder;
   }
   authHeaders(accessToken, json) {
     const headers = {
       Authorization: `Bearer ${accessToken}`,
-      Origin: this.baseUrl
+      Origin: this.baseUrl,
+      ...gatekeeperForwardingHeaders(this.forwarder)
     };
     if (json) {
       headers["Content-Type"] = "application/json";
@@ -3793,6 +3815,8 @@ var redactSessionToken = () => {
 // src/auth/switchAccount.ts
 var switchAccountParams = (loginHint) => loginHint ? { prompt: "select_account", login_hint: loginHint } : { prompt: "select_account" };
 export {
+  GATEKEEPER_CLIENT_IP_HEADER,
+  GATEKEEPER_FORWARDER_HEADER,
   GatekeeperOrgClient,
   GatekeeperOrgError,
   OMNI_CLAIMS_NAMESPACE,
@@ -3806,6 +3830,7 @@ export {
   extractOrgClaims,
   fetchUserInfo,
   formatRelativeTime,
+  gatekeeperForwardingHeaders,
   getInviteTimeInfo,
   isIdTokenExpired,
   isInvalidGrant,
