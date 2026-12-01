@@ -1,5 +1,21 @@
 # @omnidotdev/providers
 
+## 0.18.0
+
+### Minor Changes
+
+- [#139](https://github.com/omnidotdev/providers/pull/139) [`58d8d45`](https://github.com/omnidotdev/providers/commit/58d8d45ad500209a09ae85e5f508b3ca67568145) Thanks [@coopbri](https://github.com/coopbri)! - `syncBrandKit` now also writes native app icons from a product's logo kit: `app-icon-1024.png` (opaque, for Tauri and Expo app icons), plus the Android adaptive icon layers `adaptive-foreground-1024.png` and `adaptive-monochrome-1024.png`, and records the tile color in `brand.json` as `appIconBackground`. `ProductLogo` gains the matching optional `appIcon` and `adaptive` fields
+
+- [#140](https://github.com/omnidotdev/providers/pull/140) [`7ce96da`](https://github.com/omnidotdev/providers/commit/7ce96da0a93caf18f134893a523650a30656dc9d) Thanks [@coopbri](https://github.com/coopbri)! - `sendEmail` now accepts an optional `category` (for example `fractal.service-alerts`), so people can unsubscribe from one kind of email without losing the rest. Herald skips a recipient who unsubscribed from the category, adds one-click unsubscribe headers for it, and puts each recipient's own unsubscribe link in a link whose `href` is `{{unsubscribeUrl}}` (or where the placeholder stands alone in a plain-text body), or adds one at the end. The placeholder is filled only there.
+
+  For a categorized send, the result lists each recipient's outcome in `recipients` (`sent` with its `messageId` and `unsubscribeUrl`, or `skipped` with its `reason`), sets `skipped` when nothing was sent because every recipient had unsubscribed, and carries `unsubscribeUrl` when there was a single recipient. A skip is not a failure, so `success` stays true and the send is not retried. A categorized send can't have `cc` or `bcc`, since each person gets their own link. Sends without a category are unchanged.
+
+- [#141](https://github.com/omnidotdev/providers/pull/141) [`ca1d8a6`](https://github.com/omnidotdev/providers/commit/ca1d8a660feed5632da554afaef4c13e2f06939d) Thanks [@coopbri](https://github.com/coopbri)! - Add `productLifecycleBadge` and `NEW_PRODUCT_WINDOW_DAYS`: one shared rule for when a catalog product is badged "New" (released in the last 30 days) or "Coming soon", so every surface badges products the same way
+
+### Patch Changes
+
+- [#137](https://github.com/omnidotdev/providers/pull/137) [`dbd1ee5`](https://github.com/omnidotdev/providers/commit/dbd1ee59e8e91708f6b58ab9af400b3d81a61804) Thanks [@coopbri](https://github.com/coopbri)! - The Synapse client's documented example model is now Claude Sonnet 5.5, replacing Claude Sonnet 4.5, which its provider retired on 2026-11-30
+
 ## 0.17.2
 
 ### Patch Changes
