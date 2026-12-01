@@ -17228,7 +17228,8 @@ var createAuthQueryClient = () => {
     defaultOptions: {
       queries: {
         retry: false,
-        staleTime: 120000
+        staleTime: 30000,
+        gcTime: 60000
       }
     }
   });

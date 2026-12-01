@@ -67,16 +67,24 @@ const extractBearerToken = (header: string | null): string | undefined => {
 };
 
 /**
- * Create a QueryClient configured for auth caching.
- * Uses 2-minute stale time with no retry.
+ * Create a QueryClient configured for auth caching: a token's userinfo claims
+ * are reused for at most 30 seconds, with no retry.
+ *
+ * Read through it with `fetchQuery`, which refetches once the claims are
+ * stale, so a token the identity provider revokes (sign-out) or expires stops
+ * resolving within that window. Never `ensureQueryData`: it returns cached data
+ * however stale, and on a server (no `window`) the query cache never garbage
+ * collects by default, so the claims would be served until the process
+ * restarts. `gcTime` bounds memory and keeps an entry fetched for this request
+ * readable by `createGetOrganizationClaimsFromCache` afterwards
  */
 const createAuthQueryClient = (): QueryClient => {
   return new QueryClient({
     defaultOptions: {
       queries: {
         retry: false,
-        // 2 minutes in ms
-        staleTime: 120_000,
+        staleTime: 30_000,
+        gcTime: 60_000,
       },
     },
   });
