@@ -90,6 +90,7 @@ var fetchPublicCatalog = async (options = {}) => {
   }
   return normalizePublicCatalog(payload.data);
 };
+var DAY_MS = 24 * 60 * 60 * 1000;
 
 // src/brand-sync/index.ts
 var download = async (url) => {

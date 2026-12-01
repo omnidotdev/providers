@@ -361,3 +361,33 @@ export const fetchPublicCatalog = async (
 
   return normalizePublicCatalog(payload.data);
 };
+
+/**
+ * How many days after its release a product counts as "new". Every surface
+ * (website, docs, launcher) badges with this one window so they always agree
+ */
+export const NEW_PRODUCT_WINDOW_DAYS = 30;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A product's lifecycle badge, or null when it carries none. */
+export type ProductLifecycleBadge = "new" | "coming_soon";
+
+/**
+ * The lifecycle badge to show for a product. A coming-soon product has not
+ * launched, so it is never also "new", even with a release date set; a future
+ * or unparseable release date is not "new" either.
+ */
+export const productLifecycleBadge = (
+  product: Pick<PublicProduct, "status" | "releaseDate">,
+  now: number = Date.now(),
+): ProductLifecycleBadge | null => {
+  if (product.status === "coming_soon") return "coming_soon";
+  if (!product.releaseDate) return null;
+
+  const released = new Date(product.releaseDate).getTime();
+
+  if (Number.isNaN(released) || released > now) return null;
+
+  return now - released <= NEW_PRODUCT_WINDOW_DAYS * DAY_MS ? "new" : null;
+};

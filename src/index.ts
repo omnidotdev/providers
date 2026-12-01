@@ -68,9 +68,11 @@ export {
 // Catalog
 export {
   BRAND_TOKENS_EXTENSION,
+  NEW_PRODUCT_WINDOW_DAYS,
   PUBLIC_CATALOG_QUERY,
   fetchPublicCatalog,
   normalizePublicCatalog,
+  productLifecycleBadge,
   toBrandTokens,
 } from "./catalog";
 // Events
@@ -204,6 +206,7 @@ export type { OmniSocial } from "./brand";
 export type {
   BrandTokens,
   FetchPublicCatalogOptions,
+  ProductLifecycleBadge,
   ProductLogo,
   PublicBundle,
   PublicCatalog,
