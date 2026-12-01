@@ -1,3 +1,4 @@
+import type { GatekeeperForwarder } from "./gatekeeperForwarding";
 import type { WorkspaceLink } from "./types";
 /** Organization management types returned by Gatekeeper */
 type GatekeeperOrganization = {
@@ -74,7 +75,16 @@ declare const slugify: (name: string) => string;
  */
 declare class GatekeeperOrgClient {
     private baseUrl;
-    constructor(baseUrl: string);
+    private forwarder;
+    /**
+     * @param baseUrl - Gatekeeper's base URL
+     * @param options.forwarder - The app's OAuth client credentials and the
+     * current request's client IP, so each user call carries the user's IP for
+     * Gatekeeper's per-IP limits (see `gatekeeperForwardingHeaders`)
+     */
+    constructor(baseUrl: string, options?: {
+        forwarder?: GatekeeperForwarder;
+    });
     /** Build authorization and origin headers */
     private authHeaders;
     /** Parse an error response into a GatekeeperOrgError */
