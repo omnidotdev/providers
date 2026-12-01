@@ -162,3 +162,65 @@ describe("AetherBillingProvider.reverseCharge", () => {
     ).toEqual({ status: "unavailable", error: "network down" });
   });
 });
+
+describe("AetherBillingProvider.invalidateCache", () => {
+  const entitlementsFor = (entityId: string) => ({
+    billingAccountId: `account-${entityId}`,
+    entityType: "organization",
+    entityId,
+    entitlementVersion: 1,
+    entitlements: [{ featureKey: "tier", value: "pro" }],
+  });
+
+  it("returns how many cached entries it removed, only for that entity", async () => {
+    const cached = createBillingProvider({
+      provider: "aether",
+      baseUrl: "https://aether.test",
+      appId: "runa",
+      serviceApiKey: "runa-key",
+    });
+    const calls: string[] = [];
+    globalThis.fetch = mock(async (url: string | URL | Request) => {
+      calls.push(String(url));
+      const entityId = String(url).split("/").at(-1) ?? "";
+      return Response.json(entitlementsFor(entityId));
+    }) as unknown as typeof fetch;
+
+    await cached.getEntitlements("organization", "org-a", "runa");
+    await cached.getEntitlements("organization", "org-a", "arbor");
+    await cached.getEntitlements("organization", "org-b", "runa");
+
+    expect(cached.invalidateCache?.("organization", "org-a")).toBe(2);
+    // Nothing left to remove the second time
+    expect(cached.invalidateCache?.("organization", "org-a")).toBe(0);
+
+    // org-a refetches, org-b is still served from the cache
+    await cached.getEntitlements("organization", "org-a", "runa");
+    await cached.getEntitlements("organization", "org-b", "runa");
+    expect(calls).toHaveLength(4);
+  });
+
+  it("does not count an expired entry", async () => {
+    const shortLived = createBillingProvider({
+      provider: "aether",
+      baseUrl: "https://aether.test",
+      appId: "runa",
+      serviceApiKey: "runa-key",
+      cacheTtlMs: 1,
+    });
+    globalThis.fetch = mock(async () =>
+      Response.json(entitlementsFor("org-a")),
+    ) as unknown as typeof fetch;
+
+    await shortLived.getEntitlements("organization", "org-a", "runa");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    expect(shortLived.invalidateCache?.("organization", "org-a")).toBe(0);
+  });
+
+  it("is zero on the noop provider", () => {
+    expect(
+      createBillingProvider({}).invalidateCache?.("organization", "x"),
+    ).toBe(0);
+  });
+});

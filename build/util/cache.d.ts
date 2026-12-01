@@ -23,8 +23,12 @@ declare class TtlCache<T = unknown> {
     delete(key: string): void;
     /** Invalidate entries matching a pattern (substring match) */
     invalidate(pattern: string): void;
-    /** Invalidate entries matching a prefix */
-    invalidateByPrefix(prefix: string): void;
+    /**
+     * Invalidate entries matching a prefix.
+     * @returns How many live (unexpired) entries were removed; expired ones are
+     * dropped too but would never have been served, so they are not counted.
+     */
+    invalidateByPrefix(prefix: string): number;
     /** Clear all entries */
     clear(): void;
     /** Get the number of entries (including potentially expired) */

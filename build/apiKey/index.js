@@ -42,11 +42,16 @@ class TtlCache {
     }
   }
   invalidateByPrefix(prefix) {
-    for (const key of this.cache.keys()) {
-      if (key.startsWith(prefix)) {
-        this.cache.delete(key);
-      }
+    const now = Date.now();
+    let removed = 0;
+    for (const [key, entry] of this.cache) {
+      if (!key.startsWith(prefix))
+        continue;
+      if (now <= entry.expiresAt)
+        removed++;
+      this.cache.delete(key);
     }
+    return removed;
   }
   clear() {
     this.cache.clear();

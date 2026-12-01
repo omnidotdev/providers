@@ -164,7 +164,9 @@ class NoopBillingProvider implements BillingProvider {
     return { status: "unavailable", error: "Billing is not configured" };
   }
 
-  invalidateCache(_entityType: string, _entityId: string): void {}
+  invalidateCache(_entityType: string, _entityId: string): number {
+    return 0;
+  }
 
   clearCache(): void {}
 
