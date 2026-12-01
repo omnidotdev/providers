@@ -1,5 +1,19 @@
 # @omnidotdev/providers
 
+## 0.19.0
+
+### Minor Changes
+
+- [#146](https://github.com/omnidotdev/providers/pull/146) [`80ec927`](https://github.com/omnidotdev/providers/commit/80ec9278451a4b7106646439898c1e9b64055d70) Thanks [@coopbri](https://github.com/coopbri)! - Managed AI sign-in (`createManagedAiAuth`) now asks for offline access and renews itself with its refresh token when the access token runs out, instead of sending the person back through sign-in. Only a refused refresh token (`invalid_grant`) ends the sign-in: a network or server error is retried once shortly after (set the wait with `refreshRetryMs`), an unexpired access token keeps working meanwhile, and the sign-in is kept for the next try. Signing out also revokes the refresh token. The refresh token is kept in the same store as the access token, and a renewal that does not rotate it keeps the old one
+
+- [#142](https://github.com/omnidotdev/providers/pull/142) [`9db957c`](https://github.com/omnidotdev/providers/commit/9db957ca7f00c05b738e7fdb8795eda45ecfd344) Thanks [@coopbri](https://github.com/coopbri)! - `billing.invalidateCache(entityType, entityId)` now returns how many live cached entitlement entries it removed (`0` on the noop provider), so a receiver can log and prove that an entitlement event actually cleared a cached plan. Callers that ignore the return value are unaffected.
+
+### Patch Changes
+
+- [#144](https://github.com/omnidotdev/providers/pull/144) [`002fdd9`](https://github.com/omnidotdev/providers/commit/002fdd943cdcd9a4484897e10bbfdda32c707b68) Thanks [@coopbri](https://github.com/coopbri)! - `createAuthQueryClient` now reuses a token's userinfo claims for at most 30 seconds and drops them after a minute, so an API that reads through it with `fetchQuery` stops accepting a signed-out or expired token within 30 seconds. Read through `fetchQuery`, not `ensureQueryData`: on a server, `ensureQueryData` serves the cached claims until the process restarts
+
+- [#145](https://github.com/omnidotdev/providers/pull/145) [`2ad2483`](https://github.com/omnidotdev/providers/commit/2ad2483eb0e774b4f5edd0a9f3c13e3d67a821c1) Thanks [@coopbri](https://github.com/coopbri)! - `ensureFreshAccessToken` retries a token fetch that fails with Better Auth's generic `FAILED_TO_GET_ACCESS_TOKEN` twice (after 300 ms and 1.2 s) before rethrowing it, so a passing network or identity provider error is no longer read as a dead refresh token by apps that sign out on `isInvalidGrant`. Pass `retryDelaysMs` to change or disable the waits
+
 ## 0.18.0
 
 ### Minor Changes
