@@ -232,4 +232,17 @@ export interface FetchPublicCatalogOptions {
  * request, a GraphQL error, or an empty payload; callers own their fallback.
  */
 export declare const fetchPublicCatalog: (options?: FetchPublicCatalogOptions) => Promise<PublicCatalog>;
+/**
+ * How many days after its release a product counts as "new". Every surface
+ * (website, docs, launcher) badges with this one window so they always agree
+ */
+export declare const NEW_PRODUCT_WINDOW_DAYS = 30;
+/** A product's lifecycle badge, or null when it carries none. */
+export type ProductLifecycleBadge = "new" | "coming_soon";
+/**
+ * The lifecycle badge to show for a product. A coming-soon product has not
+ * launched, so it is never also "new", even with a release date set; a future
+ * or unparseable release date is not "new" either.
+ */
+export declare const productLifecycleBadge: (product: Pick<PublicProduct, "status" | "releaseDate">, now?: number) => ProductLifecycleBadge | null;
 export {};

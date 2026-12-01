@@ -103,10 +103,24 @@ var fetchPublicCatalog = async (options = {}) => {
   }
   return normalizePublicCatalog(payload.data);
 };
+var NEW_PRODUCT_WINDOW_DAYS = 30;
+var DAY_MS = 24 * 60 * 60 * 1000;
+var productLifecycleBadge = (product, now = Date.now()) => {
+  if (product.status === "coming_soon")
+    return "coming_soon";
+  if (!product.releaseDate)
+    return null;
+  const released = new Date(product.releaseDate).getTime();
+  if (Number.isNaN(released) || released > now)
+    return null;
+  return now - released <= NEW_PRODUCT_WINDOW_DAYS * DAY_MS ? "new" : null;
+};
 export {
   BRAND_TOKENS_EXTENSION,
+  NEW_PRODUCT_WINDOW_DAYS,
   PUBLIC_CATALOG_QUERY,
   fetchPublicCatalog,
   normalizePublicCatalog,
+  productLifecycleBadge,
   toBrandTokens
 };

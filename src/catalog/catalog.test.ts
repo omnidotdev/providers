@@ -2,9 +2,11 @@ import { describe, expect, mock, test } from "bun:test";
 
 import {
   BRAND_TOKENS_EXTENSION,
+  NEW_PRODUCT_WINDOW_DAYS,
   PUBLIC_CATALOG_QUERY,
   fetchPublicCatalog,
   normalizePublicCatalog,
+  productLifecycleBadge,
   toBrandTokens,
 } from "./index";
 
@@ -192,5 +194,57 @@ describe("fetchPublicCatalog", () => {
         fetch: fetch as unknown as typeof globalThis.fetch,
       }),
     ).rejects.toThrow("no usable catalog");
+  });
+});
+
+describe("productLifecycleBadge", () => {
+  const now = Date.parse("2026-12-01T00:00:00Z");
+  const daysAgo = (days: number) =>
+    new Date(now - days * 86_400_000).toISOString().slice(0, 10);
+
+  test("badges a product released within the window as new", () => {
+    expect(
+      productLifecycleBadge({ status: "active", releaseDate: daysAgo(3) }, now),
+    ).toBe("new");
+    expect(
+      productLifecycleBadge(
+        { status: "active", releaseDate: daysAgo(NEW_PRODUCT_WINDOW_DAYS) },
+        now,
+      ),
+    ).toBe("new");
+  });
+
+  test("drops the badge once the window has passed", () => {
+    expect(
+      productLifecycleBadge(
+        { status: "active", releaseDate: daysAgo(NEW_PRODUCT_WINDOW_DAYS + 1) },
+        now,
+      ),
+    ).toBeNull();
+  });
+
+  test("coming soon wins over a recent release date", () => {
+    expect(
+      productLifecycleBadge(
+        { status: "coming_soon", releaseDate: daysAgo(1) },
+        now,
+      ),
+    ).toBe("coming_soon");
+    expect(productLifecycleBadge({ status: "coming_soon" }, now)).toBe(
+      "coming_soon",
+    );
+  });
+
+  test("no badge without a valid past release date", () => {
+    expect(productLifecycleBadge({ status: "active" }, now)).toBeNull();
+    expect(
+      productLifecycleBadge({ status: "active", releaseDate: "soon" }, now),
+    ).toBeNull();
+    expect(
+      productLifecycleBadge(
+        { status: "active", releaseDate: "2027-01-01" },
+        now,
+      ),
+    ).toBeNull();
   });
 });
