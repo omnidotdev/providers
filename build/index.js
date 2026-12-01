@@ -79485,8 +79485,31 @@ var createOrganizationHydrator = (config) => {
 };
 
 // src/auth/token.ts
+var TOKEN_RETRY_DELAYS_MS = [300, 1200];
+var TOKEN_RETRY_WINDOW_MS = 20000;
+var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function isOpaqueTokenFailure(err) {
+  if (err == null || typeof err !== "object" || !("body" in err))
+    return false;
+  const body = err.body;
+  return typeof body === "object" && body !== null && body.code === "FAILED_TO_GET_ACCESS_TOKEN";
+}
+async function getAccessTokenWithRetry(getAccessToken, delaysMs) {
+  const startedAt = Date.now();
+  for (let attempt = 0;; attempt++) {
+    try {
+      return await getAccessToken();
+    } catch (err) {
+      const delay = delaysMs[attempt];
+      if (delay === undefined || !isOpaqueTokenFailure(err) || Date.now() - startedAt + delay > TOKEN_RETRY_WINDOW_MS) {
+        throw err;
+      }
+      await sleep(delay);
+    }
+  }
+}
 async function ensureFreshAccessToken(config) {
-  const result = await config.getAccessToken();
+  const result = await getAccessTokenWithRetry(config.getAccessToken, config.retryDelaysMs ?? TOKEN_RETRY_DELAYS_MS);
   if (result?.accessToken) {
     return result;
   }
@@ -79509,9 +79532,8 @@ function isInvalidGrant(err) {
   if (err instanceof Error && "cause" in err && typeof err.cause === "object" && err.cause !== null && "error" in err.cause && err.cause.error === "invalid_grant") {
     return true;
   }
-  if ("body" in err && typeof err.body === "object" && err.body?.code === "FAILED_TO_GET_ACCESS_TOKEN") {
+  if (isOpaqueTokenFailure(err))
     return true;
-  }
   return false;
 }
 
@@ -82043,7 +82065,7 @@ class HeraldHttpError extends Error {
 }
 var DEFAULT_MAX_RETRIES2 = 2;
 var DEFAULT_RETRY_BASE_DELAY_MS = 200;
-var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 var categorizedResult = (outcomes) => {
   const [only] = outcomes;
   return {
@@ -82156,7 +82178,7 @@ class HeraldNotificationProvider {
         const transient = status === undefined || status >= 500;
         if (!transient || attempt >= maxRetries)
           throw error;
-        await sleep(baseDelay * 2 ** attempt);
+        await sleep2(baseDelay * 2 ** attempt);
       }
     }
   }
