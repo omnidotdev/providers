@@ -10,7 +10,63 @@ type EnsureFreshTokenConfig = {
   getAccessToken: () => Promise<TokenResult | null>;
   /** Force-refresh using the stored refresh token (typically auth.api.refreshToken) */
   refreshToken: () => Promise<TokenResult | null>;
+  /**
+   * Waits before retrying a `getAccessToken` that failed for an unknown reason
+   * (see `isOpaqueTokenFailure`). Defaults to `TOKEN_RETRY_DELAYS_MS`; pass
+   * `[]` to disable retries
+   */
+  retryDelaysMs?: readonly number[];
 };
+
+/**
+ * Waits before each retry of a `getAccessToken` that failed for an unknown
+ * reason. Better Auth hides why a refresh failed, so a network blip or an
+ * identity provider restart looks exactly like a dead refresh token, and
+ * callers that clear the session on `isInvalidGrant` would sign the person
+ * out. A retry rides out the blip. It stays well inside the identity
+ * provider's 30 second refresh-token reuse grace, so a retry after a refresh
+ * whose response was lost is still honored
+ */
+const TOKEN_RETRY_DELAYS_MS: readonly number[] = [300, 1200];
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Whether an error is Better Auth's generic token failure, which hides the
+ * real cause (a refused refresh token or a passing network or provider error)
+ */
+function isOpaqueTokenFailure(err: unknown): boolean {
+  if (err == null || typeof err !== "object" || !("body" in err)) return false;
+
+  const body = (err as { body: unknown }).body;
+
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    (body as { code?: string }).code === "FAILED_TO_GET_ACCESS_TOKEN"
+  );
+}
+
+/**
+ * Call `getAccessToken`, retrying an opaque failure (see
+ * `isOpaqueTokenFailure`) after each delay. Any other error, or the last
+ * opaque one, is thrown
+ */
+async function getAccessTokenWithRetry(
+  getAccessToken: () => Promise<TokenResult | null>,
+  delaysMs: readonly number[],
+): Promise<TokenResult | null> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await getAccessToken();
+    } catch (err) {
+      const delay = delaysMs[attempt];
+      if (delay === undefined || !isOpaqueTokenFailure(err)) throw err;
+      await sleep(delay);
+    }
+  }
+}
 
 /**
  * Check whether a JWT's `exp` claim is expired or within the buffer window.
@@ -50,11 +106,19 @@ function isIdTokenExpired(token: string, bufferMs: number): boolean {
  *
  * We only call `refreshToken` when `getAccessToken` returned NO access token
  * at all (e.g. the account cookie is missing or corrupt).
+ *
+ * A `getAccessToken` that fails with Better Auth's generic
+ * `FAILED_TO_GET_ACCESS_TOKEN` is retried briefly first (see
+ * `TOKEN_RETRY_DELAYS_MS`), so a passing failure is not mistaken for a dead
+ * refresh token. The error is rethrown only once the retries are spent.
  */
 async function ensureFreshAccessToken(
   config: EnsureFreshTokenConfig,
 ): Promise<TokenResult | null> {
-  const result = await config.getAccessToken();
+  const result = await getAccessTokenWithRetry(
+    config.getAccessToken,
+    config.retryDelaysMs ?? TOKEN_RETRY_DELAYS_MS,
+  );
 
   // If getAccessToken returned a valid token, trust it. BA's internal logic
   // already refreshed if needed. Do not trigger a separate refresh call.
@@ -110,15 +174,9 @@ function isInvalidGrant(err: unknown): boolean {
     return true;
   }
 
-  // Shape 3: Better Auth APIError wrapper (body.code)
-  if (
-    "body" in err &&
-    typeof (err as { body: unknown }).body === "object" &&
-    (err as { body: { code?: string } }).body?.code ===
-      "FAILED_TO_GET_ACCESS_TOKEN"
-  ) {
-    return true;
-  }
+  // Shape 3: Better Auth APIError wrapper (body.code). `ensureFreshAccessToken`
+  // retries it first, so by the time a caller sees it the failure persisted
+  if (isOpaqueTokenFailure(err)) return true;
 
   return false;
 }

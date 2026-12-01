@@ -9,6 +9,12 @@ type EnsureFreshTokenConfig = {
     getAccessToken: () => Promise<TokenResult | null>;
     /** Force-refresh using the stored refresh token (typically auth.api.refreshToken) */
     refreshToken: () => Promise<TokenResult | null>;
+    /**
+     * Waits before retrying a `getAccessToken` that failed for an unknown reason
+     * (see `isOpaqueTokenFailure`). Defaults to `TOKEN_RETRY_DELAYS_MS`; pass
+     * `[]` to disable retries
+     */
+    retryDelaysMs?: readonly number[];
 };
 /**
  * Check whether a JWT's `exp` claim is expired or within the buffer window.
@@ -37,6 +43,11 @@ declare function isIdTokenExpired(token: string, bufferMs: number): boolean;
  *
  * We only call `refreshToken` when `getAccessToken` returned NO access token
  * at all (e.g. the account cookie is missing or corrupt).
+ *
+ * A `getAccessToken` that fails with Better Auth's generic
+ * `FAILED_TO_GET_ACCESS_TOKEN` is retried briefly first (see
+ * `TOKEN_RETRY_DELAYS_MS`), so a passing failure is not mistaken for a dead
+ * refresh token. The error is rethrown only once the retries are spent.
  */
 declare function ensureFreshAccessToken(config: EnsureFreshTokenConfig): Promise<TokenResult | null>;
 /**

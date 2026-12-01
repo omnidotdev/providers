@@ -137,6 +137,84 @@ describe("ensureFreshAccessToken", () => {
   });
 });
 
+describe("ensureFreshAccessToken opaque failure retry", () => {
+  /** Better Auth's generic wrapper, which hides why the token fetch failed */
+  const opaqueFailure = () =>
+    Object.assign(new Error("Failed to get a valid access token"), {
+      body: { code: "FAILED_TO_GET_ACCESS_TOKEN" },
+    });
+
+  it("returns the token when a retry after an opaque failure succeeds", async () => {
+    let calls = 0;
+    const fresh = freshAccessToken();
+
+    const result = await ensureFreshAccessToken({
+      getAccessToken: async () => {
+        calls++;
+        if (calls === 1) throw opaqueFailure();
+        return fresh;
+      },
+      refreshToken: async () => {
+        throw new Error("should not refresh");
+      },
+      retryDelaysMs: [0, 0],
+    });
+
+    expect(result).toBe(fresh);
+    expect(calls).toBe(2);
+  });
+
+  it("rethrows the opaque failure once every retry is spent", async () => {
+    let calls = 0;
+
+    const promise = ensureFreshAccessToken({
+      getAccessToken: async () => {
+        calls++;
+        throw opaqueFailure();
+      },
+      refreshToken: async () => null,
+      retryDelaysMs: [0, 0],
+    });
+
+    await expect(promise).rejects.toMatchObject({
+      body: { code: "FAILED_TO_GET_ACCESS_TOKEN" },
+    });
+    expect(calls).toBe(3);
+  });
+
+  it("does not retry an explicit invalid_grant", async () => {
+    let calls = 0;
+
+    await expect(
+      ensureFreshAccessToken({
+        getAccessToken: async () => {
+          calls++;
+          throw new Error("invalid_grant");
+        },
+        refreshToken: async () => null,
+        retryDelaysMs: [0, 0],
+      }),
+    ).rejects.toThrow("invalid_grant");
+    expect(calls).toBe(1);
+  });
+
+  it("does not retry when retries are disabled", async () => {
+    let calls = 0;
+
+    await expect(
+      ensureFreshAccessToken({
+        getAccessToken: async () => {
+          calls++;
+          throw opaqueFailure();
+        },
+        refreshToken: async () => null,
+        retryDelaysMs: [],
+      }),
+    ).rejects.toMatchObject({ body: { code: "FAILED_TO_GET_ACCESS_TOKEN" } });
+    expect(calls).toBe(1);
+  });
+});
+
 describe("isInvalidGrant", () => {
   it("should detect 'invalid_grant' in error message", () => {
     expect(isInvalidGrant(new Error("invalid_grant"))).toBe(true);
