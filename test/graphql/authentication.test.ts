@@ -118,6 +118,34 @@ describe("createAuthQueryClient", () => {
     expect(qc).toBeDefined();
     expect(typeof qc.getQueryData).toBe("function");
   });
+
+  it("reuses claims for at most 30 seconds and garbage collects them", () => {
+    const queries = createAuthQueryClient().getDefaultOptions().queries;
+    expect(queries?.staleTime).toBe(30_000);
+    expect(queries?.gcTime).toBe(60_000);
+  });
+
+  it("refetches stale claims through fetchQuery, so a revoked token stops resolving", async () => {
+    const qc = createAuthQueryClient();
+    const queryKey = ["UserInfo", { accessToken: "revoked-token" }];
+    let revoked = false;
+    const queryFn = async () => {
+      if (revoked) throw new AuthenticationError("revoked", "USERINFO_FAILED");
+      return { sub: "user-1" } as UserInfoClaims;
+    };
+
+    expect(await qc.fetchQuery({ queryKey, queryFn })).toEqual({
+      sub: "user-1",
+    });
+
+    // sign-out at the identity provider, then the cached claims go stale
+    revoked = true;
+    qc.getQueryCache().find({ queryKey })?.setState({ dataUpdatedAt: 0 });
+
+    await expect(qc.fetchQuery({ queryKey, queryFn })).rejects.toThrow(
+      "revoked",
+    );
+  });
 });
 
 describe("createGetOrganizationClaimsFromCache", () => {
