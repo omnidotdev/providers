@@ -71,7 +71,7 @@ var createGatewayClient = (config) => {
   };
 };
 // src/ai-client/pkce.ts
-var OAUTH_SCOPE = "openid profile email";
+var OAUTH_SCOPE = "openid profile email offline_access";
 var base64UrlEncode = (bytes) => {
   let binary = "";
   for (const byte of bytes)
@@ -132,6 +132,14 @@ var buildTokenRequestBody = ({
   client_id: clientId,
   code_verifier: codeVerifier
 }).toString();
+var buildRefreshRequestBody = ({
+  clientId,
+  refreshToken
+}) => new URLSearchParams({
+  grant_type: "refresh_token",
+  refresh_token: refreshToken,
+  client_id: clientId
+}).toString();
 var parseTokenResponse = (body) => {
   if (!body || typeof body !== "object")
     return null;
@@ -140,13 +148,27 @@ var parseTokenResponse = (body) => {
   if (typeof accessToken !== "string" || accessToken.length === 0)
     return null;
   const expiresIn = record.expires_in;
+  const refreshToken = record.refresh_token;
   return {
     accessToken,
-    expiresIn: typeof expiresIn === "number" ? expiresIn : null
+    expiresIn: typeof expiresIn === "number" ? expiresIn : null,
+    refreshToken: typeof refreshToken === "string" && refreshToken.length > 0 ? refreshToken : null
   };
 };
 // src/ai-client/session.ts
 var EXPIRY_SKEW_MS = 5000;
+var REFRESH_AHEAD_MS = 60000;
+var DEFAULT_REFRESH_RETRY_MS = 2000;
+var isInvalidGrant = async (response) => {
+  if (response.status !== 400 && response.status !== 401)
+    return false;
+  try {
+    const body = await response.json();
+    return body.error === "invalid_grant";
+  } catch {
+    return false;
+  }
+};
 var readJson = (store, key) => {
   try {
     const raw = store.getItem(key);
@@ -177,20 +199,34 @@ var createManagedAiAuth = (config) => {
     for (const listener of listeners)
       listener();
   };
-  const readToken = () => {
+  const tokenEndpoint = (path) => `${config.authBaseUrl.replace(/\/+$/, "")}${path}`;
+  const readStored = () => {
     const token = readJson(config.tokenStore, tokenKey);
-    if (!token?.accessToken)
+    return token?.accessToken ? token : null;
+  };
+  const isLive = (token, aheadMs) => token.expiresAt === null || now() < token.expiresAt - aheadMs;
+  const readToken = () => {
+    const token = readStored();
+    if (!token)
       return null;
-    if (token.expiresAt !== null && now() >= token.expiresAt - EXPIRY_SKEW_MS) {
-      removeKey(config.tokenStore, tokenKey);
-      return null;
-    }
-    return token;
+    if (isLive(token, EXPIRY_SKEW_MS) || token.refreshToken)
+      return token;
+    removeKey(config.tokenStore, tokenKey);
+    return null;
+  };
+  const storeTokens = (parsed) => {
+    const stored = {
+      accessToken: parsed.accessToken,
+      expiresAt: parsed.expiresIn !== null ? now() + parsed.expiresIn * 1000 : null,
+      refreshToken: parsed.refreshToken
+    };
+    writeJson(config.tokenStore, tokenKey, stored);
+    notify();
   };
   const exchangeAndStore = async (code, codeVerifier, redirect) => {
     let parsed;
     try {
-      const response = await doFetch(`${config.authBaseUrl.replace(/\/+$/, "")}/oauth2/token`, {
+      const response = await doFetch(tokenEndpoint("/oauth2/token"), {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: buildTokenRequestBody({
@@ -208,13 +244,59 @@ var createManagedAiAuth = (config) => {
     }
     if (!parsed)
       return false;
-    const stored = {
-      accessToken: parsed.accessToken,
-      expiresAt: parsed.expiresIn !== null ? now() + parsed.expiresIn * 1000 : null
-    };
-    writeJson(config.tokenStore, tokenKey, stored);
-    notify();
+    storeTokens(parsed);
     return true;
+  };
+  let refreshing = null;
+  const attemptRefresh = async (refreshToken) => {
+    try {
+      const response = await doFetch(tokenEndpoint("/oauth2/token"), {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: buildRefreshRequestBody({
+          clientId: config.clientId,
+          refreshToken
+        })
+      });
+      if (!response.ok)
+        return await isInvalidGrant(response) ? "dead" : null;
+      const parsed = parseTokenResponse(await response.json());
+      if (!parsed)
+        return null;
+      storeTokens({
+        ...parsed,
+        refreshToken: parsed.refreshToken ?? refreshToken
+      });
+      return parsed.accessToken;
+    } catch {
+      return null;
+    }
+  };
+  const refresh = (refreshToken) => {
+    refreshing ??= (async () => {
+      try {
+        let result = await attemptRefresh(refreshToken);
+        if (result === null) {
+          await new Promise((resolve) => setTimeout(resolve, config.refreshRetryMs ?? DEFAULT_REFRESH_RETRY_MS));
+          const current = readStored();
+          if (current?.refreshToken !== refreshToken) {
+            return current?.accessToken ?? null;
+          }
+          result = await attemptRefresh(refreshToken);
+        }
+        if (result === "dead") {
+          if (readStored()?.refreshToken === refreshToken) {
+            removeKey(config.tokenStore, tokenKey);
+            notify();
+          }
+          return null;
+        }
+        return result;
+      } finally {
+        refreshing = null;
+      }
+    })();
+    return refreshing;
   };
   return {
     isConfigured: () => Boolean(config.authBaseUrl),
@@ -280,11 +362,37 @@ var createManagedAiAuth = (config) => {
       return ok ? { ok: true, returnTo: flow.returnTo || "/" } : { ok: false, error: "token_exchange_failed" };
     },
     async signOut() {
+      const refreshToken = readStored()?.refreshToken;
       removeKey(config.tokenStore, tokenKey);
       notify();
+      if (!refreshToken || !config.authBaseUrl)
+        return;
+      try {
+        await doFetch(tokenEndpoint("/oauth2/revoke"), {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            token: refreshToken,
+            token_type_hint: "refresh_token",
+            client_id: config.clientId
+          }).toString()
+        });
+      } catch {}
     },
     async getAccessToken() {
-      return readToken()?.accessToken ?? null;
+      const token = readToken();
+      if (!token)
+        return null;
+      const aheadMs = token.refreshToken ? REFRESH_AHEAD_MS : EXPIRY_SKEW_MS;
+      if (isLive(token, aheadMs))
+        return token.accessToken;
+      if (!token.refreshToken || !config.authBaseUrl)
+        return null;
+      const renewed = await refresh(token.refreshToken);
+      if (renewed)
+        return renewed;
+      const current = readToken();
+      return current && isLive(current, EXPIRY_SKEW_MS) ? current.accessToken : null;
     }
   };
 };

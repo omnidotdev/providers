@@ -8,8 +8,13 @@
  * (storage, redirect, token POST) lives in `session.ts`, which composes these.
  */
 
-/** Scopes the managed path requests. userinfo (which product APIs call) needs openid. */
-export const OAUTH_SCOPE = "openid profile email";
+/**
+ * Scopes the managed path requests. userinfo (which product APIs call) needs
+ * openid; offline_access gets a refresh token, so the sign-in renews itself
+ * after the short-lived access token expires instead of sending the person
+ * back through sign-in
+ */
+export const OAUTH_SCOPE = "openid profile email offline_access";
 
 /** Base64url-encode bytes without padding (RFC 4648 url-safe alphabet). */
 export const base64UrlEncode = (bytes: Uint8Array): string => {
@@ -124,11 +129,29 @@ export const buildTokenRequestBody = ({
     code_verifier: codeVerifier,
   }).toString();
 
+interface RefreshRequestInput {
+  clientId: string;
+  refreshToken: string;
+}
+
+/** Build the form-urlencoded body for a refresh-token grant (public client, no secret). */
+export const buildRefreshRequestBody = ({
+  clientId,
+  refreshToken,
+}: RefreshRequestInput): string =>
+  new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: clientId,
+  }).toString();
+
 /** A parsed token-endpoint response, or null when it carries no access token. */
 export interface ParsedTokenResponse {
   accessToken: string;
   /** Lifetime in seconds, when the endpoint reports it. */
   expiresIn: number | null;
+  /** Refresh token, when the endpoint issued one (rotated on every refresh). */
+  refreshToken: string | null;
 }
 
 /** Pull the access token (and optional lifetime) out of a token-endpoint JSON body. */
@@ -141,8 +164,13 @@ export const parseTokenResponse = (
   if (typeof accessToken !== "string" || accessToken.length === 0) return null;
 
   const expiresIn = record.expires_in;
+  const refreshToken = record.refresh_token;
   return {
     accessToken,
     expiresIn: typeof expiresIn === "number" ? expiresIn : null,
+    refreshToken:
+      typeof refreshToken === "string" && refreshToken.length > 0
+        ? refreshToken
+        : null,
   };
 };
