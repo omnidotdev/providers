@@ -135,6 +135,15 @@ const REFRESH_AHEAD_MS = 60_000;
 const DEFAULT_REFRESH_RETRY_MS = 2_000;
 
 /**
+ * A renewal request is abandoned after this long, and no retry starts once
+ * this much time has passed since the first attempt was sent: a slow attempt
+ * may already have rotated the refresh token, and a retry replaying it after
+ * the 30 second reuse grace would end the sign-in
+ */
+const REFRESH_TIMEOUT_MS = 10_000;
+const REFRESH_RETRY_WINDOW_MS = 20_000;
+
+/**
  * Whether a token endpoint refusal means the refresh token is dead (expired,
  * revoked, or the account signed out), as opposed to a passing failure
  * @param response - The token endpoint's non-ok answer
@@ -281,6 +290,7 @@ export const createManagedAiAuth = (
           clientId: config.clientId,
           refreshToken,
         }),
+        signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
       });
 
       if (!response.ok) return (await isInvalidGrant(response)) ? "dead" : null;
@@ -308,14 +318,14 @@ export const createManagedAiAuth = (
   const refresh = (refreshToken: string): Promise<string | null> => {
     refreshing ??= (async () => {
       try {
+        const startedAt = now();
+        const retryMs = config.refreshRetryMs ?? DEFAULT_REFRESH_RETRY_MS;
         let result = await attemptRefresh(refreshToken);
-        if (result === null) {
-          await new Promise((resolve) =>
-            setTimeout(
-              resolve,
-              config.refreshRetryMs ?? DEFAULT_REFRESH_RETRY_MS,
-            ),
-          );
+        if (
+          result === null &&
+          now() - startedAt + retryMs <= REFRESH_RETRY_WINDOW_MS
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, retryMs));
           // Another tab may have renewed the sign-in meanwhile
           const current = readStored();
           if (current?.refreshToken !== refreshToken) {

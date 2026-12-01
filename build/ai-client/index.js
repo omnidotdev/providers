@@ -159,6 +159,8 @@ var parseTokenResponse = (body) => {
 var EXPIRY_SKEW_MS = 5000;
 var REFRESH_AHEAD_MS = 60000;
 var DEFAULT_REFRESH_RETRY_MS = 2000;
+var REFRESH_TIMEOUT_MS = 1e4;
+var REFRESH_RETRY_WINDOW_MS = 20000;
 var isInvalidGrant = async (response) => {
   if (response.status !== 400 && response.status !== 401)
     return false;
@@ -256,7 +258,8 @@ var createManagedAiAuth = (config) => {
         body: buildRefreshRequestBody({
           clientId: config.clientId,
           refreshToken
-        })
+        }),
+        signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS)
       });
       if (!response.ok)
         return await isInvalidGrant(response) ? "dead" : null;
@@ -275,9 +278,11 @@ var createManagedAiAuth = (config) => {
   const refresh = (refreshToken) => {
     refreshing ??= (async () => {
       try {
+        const startedAt = now();
+        const retryMs = config.refreshRetryMs ?? DEFAULT_REFRESH_RETRY_MS;
         let result = await attemptRefresh(refreshToken);
-        if (result === null) {
-          await new Promise((resolve) => setTimeout(resolve, config.refreshRetryMs ?? DEFAULT_REFRESH_RETRY_MS));
+        if (result === null && now() - startedAt + retryMs <= REFRESH_RETRY_WINDOW_MS) {
+          await new Promise((resolve) => setTimeout(resolve, retryMs));
           const current = readStored();
           if (current?.refreshToken !== refreshToken) {
             return current?.accessToken ?? null;

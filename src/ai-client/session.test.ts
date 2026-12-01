@@ -307,6 +307,21 @@ describe("createManagedAiAuth", () => {
       expect(auth.isSignedIn()).toBe(true);
     });
 
+    test("no retry once a slow first attempt ran past the retry window", async () => {
+      const { auth, calls, advance } = await signedIn([
+        tokens("tok-1", "rt-1"),
+        new Error("timed out"),
+        tokens("tok-2", "rt-2"),
+      ]);
+
+      advance(15 * 60 * 1000);
+      const pending = auth.getAccessToken();
+      // the first attempt takes 25 seconds before it fails
+      advance(25_000);
+      expect(await pending).toBeNull();
+      expect(calls).toHaveLength(2);
+    });
+
     test("an early renewal that fails keeps using the unexpired access token", async () => {
       const { auth, advance } = await signedIn([
         tokens("tok-1", "rt-1"),
