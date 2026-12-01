@@ -3351,6 +3351,7 @@ var createOrganizationHydrator = (config) => {
 
 // src/auth/token.ts
 var TOKEN_RETRY_DELAYS_MS = [300, 1200];
+var TOKEN_RETRY_WINDOW_MS = 20000;
 var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function isOpaqueTokenFailure(err) {
   if (err == null || typeof err !== "object" || !("body" in err))
@@ -3359,13 +3360,15 @@ function isOpaqueTokenFailure(err) {
   return typeof body === "object" && body !== null && body.code === "FAILED_TO_GET_ACCESS_TOKEN";
 }
 async function getAccessTokenWithRetry(getAccessToken, delaysMs) {
+  const startedAt = Date.now();
   for (let attempt = 0;; attempt++) {
     try {
       return await getAccessToken();
     } catch (err) {
       const delay = delaysMs[attempt];
-      if (delay === undefined || !isOpaqueTokenFailure(err))
+      if (delay === undefined || !isOpaqueTokenFailure(err) || Date.now() - startedAt + delay > TOKEN_RETRY_WINDOW_MS) {
         throw err;
+      }
       await sleep(delay);
     }
   }

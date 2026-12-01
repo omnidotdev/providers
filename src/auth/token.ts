@@ -29,6 +29,13 @@ type EnsureFreshTokenConfig = {
  */
 const TOKEN_RETRY_DELAYS_MS: readonly number[] = [300, 1200];
 
+/**
+ * No retry starts this long after the first attempt did. A slow attempt may
+ * already have rotated the refresh token at the identity provider, and a retry
+ * replaying it after the 30 second reuse grace would end the sign-in
+ */
+const TOKEN_RETRY_WINDOW_MS = 20_000;
+
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -57,12 +64,20 @@ async function getAccessTokenWithRetry(
   getAccessToken: () => Promise<TokenResult | null>,
   delaysMs: readonly number[],
 ): Promise<TokenResult | null> {
+  const startedAt = Date.now();
+
   for (let attempt = 0; ; attempt++) {
     try {
       return await getAccessToken();
     } catch (err) {
       const delay = delaysMs[attempt];
-      if (delay === undefined || !isOpaqueTokenFailure(err)) throw err;
+      if (
+        delay === undefined ||
+        !isOpaqueTokenFailure(err) ||
+        Date.now() - startedAt + delay > TOKEN_RETRY_WINDOW_MS
+      ) {
+        throw err;
+      }
       await sleep(delay);
     }
   }

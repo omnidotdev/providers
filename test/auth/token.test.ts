@@ -198,6 +198,31 @@ describe("ensureFreshAccessToken opaque failure retry", () => {
     expect(calls).toBe(1);
   });
 
+  it("does not retry once the first attempt ran past the retry window", async () => {
+    let calls = 0;
+    const realNow = Date.now;
+    let clock = 1_000_000;
+    Date.now = () => clock;
+
+    try {
+      await expect(
+        ensureFreshAccessToken({
+          getAccessToken: async () => {
+            calls++;
+            // a slow attempt: 25 seconds pass before it fails
+            clock += 25_000;
+            throw opaqueFailure();
+          },
+          refreshToken: async () => null,
+          retryDelaysMs: [0, 0],
+        }),
+      ).rejects.toMatchObject({ body: { code: "FAILED_TO_GET_ACCESS_TOKEN" } });
+    } finally {
+      Date.now = realNow;
+    }
+    expect(calls).toBe(1);
+  });
+
   it("does not retry when retries are disabled", async () => {
     let calls = 0;
 
