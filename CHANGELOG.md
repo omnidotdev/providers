@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.20.0
+
+### Minor Changes
+
+- [#147](https://github.com/omnidotdev/providers/pull/147) [`2d2ef1d`](https://github.com/omnidotdev/providers/commit/2d2ef1d45211ed046d065299d415d33f8cdbca7e) Thanks [@coopbri](https://github.com/coopbri)! - `GatekeeperOrgClient` takes an optional `forwarder` (the app's OAuth client id and secret, plus a getter for the current request's client IP) and passes the end user's IP on to Gatekeeper with every user call, so Gatekeeper's per-IP limits count each user instead of the app's server. `gatekeeperForwardingHeaders` builds the same headers for an app's own Gatekeeper calls
+
 ## 0.19.0
 
 ### Minor Changes
