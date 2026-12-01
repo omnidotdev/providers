@@ -379,8 +379,12 @@ interface BillingProvider {
     options?: { reason?: string },
   ): Promise<ChargeReversalResult>;
 
-  /** Invalidate cached entitlements for an entity */
-  invalidateCache?(entityType: string, entityId: string): void;
+  /**
+   * Invalidate cached entitlements for an entity.
+   * @returns How many live cached entries were removed. Providers before this
+   * returned a count return nothing, so callers treat `undefined` as unknown.
+   */
+  invalidateCache?(entityType: string, entityId: string): number | undefined;
 
   /** Clear all cached entitlements */
   clearCache?(): void;

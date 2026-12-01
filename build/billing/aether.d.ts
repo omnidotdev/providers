@@ -52,7 +52,7 @@ declare class AetherBillingProvider implements BillingProvider {
     getBillingPortalUrl(entityType: string, entityId: string, productId: string, returnUrl: string, accessToken: string, flow?: PortalFlow): Promise<string>;
     cancelSubscription(entityType: string, entityId: string, accessToken: string): Promise<string>;
     renewSubscription(entityType: string, entityId: string, accessToken: string): Promise<void>;
-    invalidateCache(entityType: string, entityId: string): void;
+    invalidateCache(entityType: string, entityId: string): number;
     clearCache(): void;
     healthCheck(): Promise<{
         healthy: boolean;

@@ -394,8 +394,8 @@ class AetherBillingProvider implements BillingProvider {
     }
   }
 
-  invalidateCache(entityType: string, entityId: string): void {
-    this.cache.invalidateByPrefix(`${entityType}:${entityId}:`);
+  invalidateCache(entityType: string, entityId: string): number {
+    return this.cache.invalidateByPrefix(`${entityType}:${entityId}:`);
   }
 
   clearCache(): void {

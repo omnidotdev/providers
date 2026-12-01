@@ -78855,11 +78855,16 @@ class TtlCache {
     }
   }
   invalidateByPrefix(prefix) {
-    for (const key of this.cache.keys()) {
-      if (key.startsWith(prefix)) {
-        this.cache.delete(key);
-      }
+    const now = Date.now();
+    let removed = 0;
+    for (const [key, entry] of this.cache) {
+      if (!key.startsWith(prefix))
+        continue;
+      if (now <= entry.expiresAt)
+        removed++;
+      this.cache.delete(key);
     }
+    return removed;
   }
   clear() {
     this.cache.clear();
@@ -80404,7 +80409,7 @@ class AetherBillingProvider {
     }
   }
   invalidateCache(entityType, entityId) {
-    this.cache.invalidateByPrefix(`${entityType}:${entityId}:`);
+    return this.cache.invalidateByPrefix(`${entityType}:${entityId}:`);
   }
   clearCache() {
     this.cache.clear();
@@ -80621,7 +80626,9 @@ class NoopBillingProvider {
   async reverseCharge(_entityType, _entityId, _chargeId) {
     return { status: "unavailable", error: "Billing is not configured" };
   }
-  invalidateCache(_entityType, _entityId) {}
+  invalidateCache(_entityType, _entityId) {
+    return 0;
+  }
   clearCache() {}
   async healthCheck() {
     return { healthy: true, message: "noop" };

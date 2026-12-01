@@ -72,13 +72,22 @@ class TtlCache<T = unknown> {
     }
   }
 
-  /** Invalidate entries matching a prefix */
-  invalidateByPrefix(prefix: string): void {
-    for (const key of this.cache.keys()) {
-      if (key.startsWith(prefix)) {
-        this.cache.delete(key);
-      }
+  /**
+   * Invalidate entries matching a prefix.
+   * @returns How many live (unexpired) entries were removed; expired ones are
+   * dropped too but would never have been served, so they are not counted.
+   */
+  invalidateByPrefix(prefix: string): number {
+    const now = Date.now();
+    let removed = 0;
+
+    for (const [key, entry] of this.cache) {
+      if (!key.startsWith(prefix)) continue;
+      if (now <= entry.expiresAt) removed++;
+      this.cache.delete(key);
     }
+
+    return removed;
   }
 
   /** Clear all entries */

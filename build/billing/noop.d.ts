@@ -23,7 +23,7 @@ declare class NoopBillingProvider implements BillingProvider {
     deductCredits(_entityType: string, _entityId: string, _amount: number, _options?: CreditWriteOptions): Promise<CreditDeductResult>;
     addCredits(_entityType: string, _entityId: string, _amount: number, _type: CreditAddType, _options?: CreditWriteOptions): Promise<CreditAddResult | null>;
     reverseCharge(_entityType: string, _entityId: string, _chargeId: string): Promise<ChargeReversalResult>;
-    invalidateCache(_entityType: string, _entityId: string): void;
+    invalidateCache(_entityType: string, _entityId: string): number;
     clearCache(): void;
     healthCheck(): Promise<{
         healthy: boolean;
