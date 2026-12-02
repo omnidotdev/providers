@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.24.0
+
+### Minor Changes
+
+- [#167](https://github.com/omnidotdev/providers/pull/167) [`b213387`](https://github.com/omnidotdev/providers/commit/b2133878aa584f38862cd94a0ab2fa48638a6909) Thanks [@coopbri](https://github.com/coopbri)! - Add `@omnidotdev/providers/graphql-cost`, exporting `computeQueryCost` and `DEFAULT_MAX_PAGE_SIZE` on their own, so an app's query cost test can price its operations the way its API does without loading the server packages (Postgraphile, graphile-export) the `graphql` entry needs.
+
 ## 0.23.1
 
 ### Patch Changes
