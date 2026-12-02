@@ -267,6 +267,20 @@ describe("createQueryLimitsPlugin cost", () => {
     expect(spread).toBe(inline);
   });
 
+  it("prices a connection selecting only its count as one row", () => {
+    const countOnly = computeQueryCost(
+      parse("{ items { totalCount __typename } }"),
+      { schema },
+    );
+    const nested = computeQueryCost(
+      parse("{ items(first: 10) { nodes { children { totalCount } } } }"),
+      { schema },
+    );
+
+    expect(countOnly).toBe(2 + 1.5 * 2);
+    expect(nested).toBe((2 + 1.5 * (2 + 1.5 * (2 + 1.5))) * 10);
+  });
+
   it("prices connections by shape without a schema", () => {
     expect(
       computeQueryCost(parse("{ items { nodes { id } } }"), {

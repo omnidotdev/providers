@@ -52,7 +52,8 @@ type CostOptions = {
  * selection, `objectCost` (2) plus `depthCostFactor` (1.5) times each
  * selected field's cost, all times the number of rows it reads: a paginated
  * field reads `first`/`last` rows, taken from the variables when they are
- * variables, or the default page size when neither is given. Fragments are
+ * variables, or the default page size when neither is given (a connection
+ * selecting only `totalCount`/`pageInfo` reads no rows). Fragments are
  * priced like the same selection written inline. Unlike graphql-armor's cost
  * limit, which counts a `first` passed as a variable (or left out) as one row,
  * the list size is always priced
