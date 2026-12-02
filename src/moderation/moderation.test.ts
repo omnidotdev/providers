@@ -61,7 +61,10 @@ describe("createModerator", () => {
       url: "http://say-less",
       fetchImpl: status(503),
     });
-    expect(await mod.moderateText("x")).toEqual({ flagged: false });
+    expect(await mod.moderateText("x")).toEqual({
+      flagged: false,
+      unavailable: true,
+    });
   });
 
   test("fails CLOSED on a non-200 response when configured", async () => {
@@ -70,7 +73,10 @@ describe("createModerator", () => {
       failClosed: true,
       fetchImpl: status(503),
     });
-    expect(await mod.moderateText("x")).toEqual({ flagged: true });
+    expect(await mod.moderateText("x")).toEqual({
+      flagged: true,
+      unavailable: true,
+    });
   });
 
   test("fails OPEN by default when the provider throws", async () => {
@@ -78,7 +84,10 @@ describe("createModerator", () => {
       url: "http://say-less",
       fetchImpl: throwing,
     });
-    expect(await mod.moderateText("x")).toEqual({ flagged: false });
+    expect(await mod.moderateText("x")).toEqual({
+      flagged: false,
+      unavailable: true,
+    });
   });
 
   test("fails CLOSED when the provider throws and configured closed", async () => {
@@ -87,7 +96,10 @@ describe("createModerator", () => {
       failClosed: true,
       fetchImpl: throwing,
     });
-    expect(await mod.moderateText("x")).toEqual({ flagged: true });
+    expect(await mod.moderateText("x")).toEqual({
+      flagged: true,
+      unavailable: true,
+    });
   });
 
   test("fails CLOSED on timeout when configured", async () => {
@@ -103,6 +115,41 @@ describe("createModerator", () => {
       timeoutMs: 10,
       fetchImpl: hangs,
     });
-    expect(await mod.moderateText("x")).toEqual({ flagged: true });
+    expect(await mod.moderateText("x")).toEqual({
+      flagged: true,
+      unavailable: true,
+    });
+  });
+
+  test("treats an unreadable reply as an outage, not a clean pass", async () => {
+    const closed = createModerator({
+      url: "http://say-less",
+      failClosed: true,
+      fetchImpl: okJson({ unexpected: "shape" }),
+    });
+    expect(await closed.moderateText("x")).toEqual({
+      flagged: true,
+      unavailable: true,
+    });
+
+    const open = createModerator({
+      url: "http://say-less",
+      fetchImpl: okJson(null),
+    });
+    expect(await open.moderateText("x")).toEqual({
+      flagged: false,
+      unavailable: true,
+    });
+  });
+
+  test("a real flag is not marked unavailable", async () => {
+    const mod = createModerator({
+      url: "http://say-less",
+      failClosed: true,
+      fetchImpl: okJson({ result: { flagged: true } }),
+    });
+    const result = await mod.moderateText("bad");
+    expect(result).toEqual({ flagged: true });
+    expect(result.unavailable).toBeUndefined();
   });
 });

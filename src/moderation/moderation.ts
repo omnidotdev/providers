@@ -6,15 +6,23 @@
  * cannot block content). When configured, text is checked against the Say Less
  * `/check` endpoint.
  *
- * On a provider error, timeout, or non-200 the client fails OPEN (allow) by
- * default, so an outage never blocks legitimate input. Public-serve paths that
- * must not leak unscreened content should set `failClosed: true`, which treats
- * any such failure as flagged.
+ * On a provider error, timeout, non-200, or unreadable reply the client fails
+ * OPEN (allow) by default, so an outage never blocks legitimate input.
+ * Public-serve paths that must not leak unscreened content should set
+ * `failClosed: true`, which treats any such failure as flagged. Either way the
+ * result carries `unavailable: true`, so a caller can tell "try again" (an
+ * outage) apart from "this content is not allowed" (a real flag).
  */
 
 /** Outcome of a moderation check. */
 export interface ModerationResult {
+  /** True when the content must not be accepted (a real flag, or an outage with `failClosed`) */
   flagged: boolean;
+  /**
+   * Present (true) only when the provider could not be asked or understood.
+   * Check it before `flagged` to tell an outage from a refusal
+   */
+  unavailable?: true;
 }
 
 /** Configuration for {@link createModerator}. */
@@ -39,12 +47,16 @@ export interface Moderator {
 
 const DEFAULT_TIMEOUT_MS = 2000;
 
-/** Parse the Say Less `/check` response (`{ result: { flagged } }`). */
-const parseResponse = (payload: unknown): ModerationResult => ({
-  flagged: Boolean(
-    (payload as { result?: { flagged?: unknown } } | null)?.result?.flagged,
-  ),
-});
+/**
+ * Read `flagged` from the Say Less `/check` response (`{ result: { flagged } }`).
+ * Returns `undefined` for any other shape, which counts as an outage rather than
+ * a clean pass
+ */
+const parseFlagged = (payload: unknown): boolean | undefined => {
+  const flagged = (payload as { result?: { flagged?: unknown } } | null)
+    ?.result?.flagged;
+  return typeof flagged === "boolean" ? flagged : undefined;
+};
 
 /** Create a moderation client bound to a provider URL and failure stance. */
 export const createModerator = (config?: ModeratorConfig): Moderator => {
@@ -57,7 +69,7 @@ export const createModerator = (config?: ModeratorConfig): Moderator => {
     console.error(
       `[moderation] ${reason}; ${failClosed ? "blocking (fail closed)" : "allowing (fail open)"}`,
     );
-    return { flagged: failClosed };
+    return { flagged: failClosed, unavailable: true };
   };
 
   return {
@@ -74,7 +86,11 @@ export const createModerator = (config?: ModeratorConfig): Moderator => {
         if (!response.ok) {
           return onFailure(`Say Less returned ${response.status}`);
         }
-        return parseResponse(await response.json());
+        const flagged = parseFlagged(await response.json());
+        if (flagged === undefined) {
+          return onFailure("Say Less returned an unreadable reply");
+        }
+        return { flagged };
       } catch (error) {
         return onFailure(
           `check failed: ${error instanceof Error ? error.message : String(error)}`,

@@ -82044,9 +82044,10 @@ var LEGAL_LINKS = [
 ];
 // src/moderation/moderation.ts
 var DEFAULT_TIMEOUT_MS = 2000;
-var parseResponse = (payload) => ({
-  flagged: Boolean(payload?.result?.flagged)
-});
+var parseFlagged = (payload) => {
+  const flagged = payload?.result?.flagged;
+  return typeof flagged === "boolean" ? flagged : undefined;
+};
 var createModerator = (config) => {
   const url = config?.url;
   const failClosed = config?.failClosed ?? false;
@@ -82054,7 +82055,7 @@ var createModerator = (config) => {
   const fetchImpl = config?.fetchImpl ?? fetch;
   const onFailure = (reason) => {
     console.error(`[moderation] ${reason}; ${failClosed ? "blocking (fail closed)" : "allowing (fail open)"}`);
-    return { flagged: failClosed };
+    return { flagged: failClosed, unavailable: true };
   };
   return {
     async moderateText(text) {
@@ -82070,7 +82071,11 @@ var createModerator = (config) => {
         if (!response.ok) {
           return onFailure(`Say Less returned ${response.status}`);
         }
-        return parseResponse(await response.json());
+        const flagged = parseFlagged(await response.json());
+        if (flagged === undefined) {
+          return onFailure("Say Less returned an unreadable reply");
+        }
+        return { flagged };
       } catch (error) {
         return onFailure(`check failed: ${error instanceof Error ? error.message : String(error)}`);
       }
