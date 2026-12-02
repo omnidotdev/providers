@@ -188,8 +188,13 @@ const entries = [
     target: "node" as const,
     // Only externalize framework packages consumers already have.
     // Bundle implementation deps (graphql-armor, query-core) so
-    // consumers don't need them as direct dependencies.
+    // consumers don't need them as direct dependencies. graphql itself stays
+    // external: armor rejects a query by throwing a GraphQLError, and the
+    // consumer's GraphQL server only shows it to the client when it is an
+    // instance of the server's own graphql copy (a bundled copy turns every
+    // rejection into a masked 500 "Unexpected error")
     external: [
+      "graphql",
       "graphile-export",
       "graphile-export/helpers",
       "postgraphile",
