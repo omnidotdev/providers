@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.22.2
+
+### Patch Changes
+
+- [#155](https://github.com/omnidotdev/providers/pull/155) [`9b5fee8`](https://github.com/omnidotdev/providers/commit/9b5fee85cd75092d0ff8d5aba875122fb55143f4) Thanks [@coopbri](https://github.com/coopbri)! - Export `createAccessTokenVerifier` (with `AuthenticationError`, `createAuthQueryClient`, `createGetOrganizationClaimsFromCache`, `extractBearerToken`, `ACCESS_TOKEN_ERROR` and `isJwtFormat`) from the package root and `@omnidotdev/providers/auth` too, so APIs on an older PostGraphile (which cannot load the graphql entry's schema plugins) and plain REST routes can use the shared token check. Each built entry bundles its own copy, so import the verifier and `AuthenticationError` from the same entry for `instanceof` to hold
+
 ## 0.22.1
 
 ### Patch Changes
