@@ -232,6 +232,13 @@ const entries = [
     plugins: [armorEsm],
   },
   {
+    entrypoint: "./src/graphql-cost/index.ts",
+    outdir: "./build/graphql-cost",
+    target: "node" as const,
+    // Client test helper; the client's own graphql copy, nothing else
+    external: ["graphql"],
+  },
+  {
     entrypoint: "./src/graphql-surface/index.ts",
     outdir: "./build/graphql-surface",
     target: "node" as const,
