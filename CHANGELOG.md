@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.25.1
+
+### Patch Changes
+
+- [#171](https://github.com/omnidotdev/providers/pull/171) [`69505de`](https://github.com/omnidotdev/providers/commit/69505de090f79649be874543387fe07751431186) Thanks [@coopbri](https://github.com/coopbri)! - `fetchPublicCatalog` reads omni-api's catalog a page of 100 at a time, following `pageInfo` through any list longer than a page, instead of asking for up to 200 products and 1000 product links in one request. omni-api is moving to a 100-row page limit; the old query would have been refused. Nested lists (deployment methods, link relations) ask for up to 20.
+
 ## 0.25.0
 
 ### Minor Changes
