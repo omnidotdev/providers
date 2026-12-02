@@ -4,7 +4,10 @@ import { join } from "node:path";
 
 import { parse } from "graphql";
 
-import { computeQueryCost } from "../../src/graphql-cost";
+import {
+  computeQueryCost,
+  createQueryLimitsPlugin,
+} from "../../src/graphql-cost";
 
 /**
  * Clients import this entry in tests, without the server packages the
@@ -20,6 +23,10 @@ describe("graphql-cost entry", () => {
     const imports = [...bundle.matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
 
     expect(imports).toEqual(["graphql"]);
+  });
+
+  it("exports the query limits plugin", () => {
+    expect(createQueryLimitsPlugin({ maxCost: 1000 }).onExecute).toBeFunction();
   });
 
   it("prices an operation", () => {

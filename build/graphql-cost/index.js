@@ -1,12 +1,19 @@
 // src/graphql/queryLimits.ts
 import { GraphQLError, Kind, visit } from "graphql";
 var DEFAULT_MAX_PAGE_SIZE = 100;
+var DEFAULT_MAX_COST = 1000;
 var ROWLESS_CONNECTION_FIELDS = new Set([
   "totalCount",
   "pageInfo",
   "__typename"
 ]);
 var positiveInt = (value, fallback) => value !== undefined && Number.isInteger(value) && value > 0 ? value : fallback;
+var resolveMaxCost = (maxCost) => {
+  if (Number.isFinite(maxCost) && maxCost > 0)
+    return maxCost;
+  console.warn(`GraphQL maxCost ${maxCost} is not a positive number, using the default query cost limit of ${DEFAULT_MAX_COST}`);
+  return DEFAULT_MAX_COST;
+};
 var resolvePageSizes = (config) => {
   const maxPageSize = positiveInt(config.maxPageSize, DEFAULT_MAX_PAGE_SIZE);
   const defaultPageSize = Math.min(positiveInt(config.defaultPageSize, maxPageSize), maxPageSize);
@@ -58,6 +65,28 @@ var rootType = (schema, operation) => {
   if (operation.operation === "subscription")
     return schema.getSubscriptionType() ?? undefined;
   return schema.getQueryType() ?? undefined;
+};
+var walkFields = (operation, fragments, schema, onField) => {
+  const walk = (selectionSet, parentType, inFragments) => {
+    for (const selection of selectionSet.selections) {
+      if (selection.kind === Kind.FIELD) {
+        const definition = fieldDefinition(parentType, selection.name.value);
+        onField({ field: selection, parentType, definition });
+        if (selection.selectionSet) {
+          walk(selection.selectionSet, definition ? namedType(definition.type) : undefined, inFragments);
+        }
+      } else if (selection.kind === Kind.INLINE_FRAGMENT) {
+        walk(selection.selectionSet, narrowType(schema, selection.typeCondition?.name.value, parentType), inFragments);
+      } else {
+        const name = selection.name.value;
+        const fragment = fragments.get(name);
+        if (!fragment || inFragments.has(name))
+          continue;
+        walk(fragment.selectionSet, narrowType(schema, fragment.typeCondition.name.value, parentType), new Set(inFragments).add(name));
+      }
+    }
+  };
+  walk(operation.selectionSet, rootType(schema, operation), new Set);
 };
 var takesFirst = (definition) => !!definition?.args.some((a) => a.name === "first");
 var isPaginated = ({ field, definition }, hasSchema) => {
@@ -127,7 +156,143 @@ var computeQueryCost = (document, options = {}) => {
   };
   return selectionCost(operation.selectionSet, rootType(schema, operation), new Set);
 };
+var MAX_REWRITES_PER_DOCUMENT = 32;
+var createPlanner = () => {
+  const cache = new WeakMap;
+  return (schema, document, operationName) => {
+    let bySchema = cache.get(schema);
+    if (!bySchema) {
+      bySchema = new WeakMap;
+      cache.set(schema, bySchema);
+    }
+    let byOperation = bySchema.get(document);
+    if (!byOperation) {
+      byOperation = new Map;
+      bySchema.set(document, byOperation);
+    }
+    const key = operationName ?? "";
+    const cached = byOperation.get(key);
+    if (cached !== undefined)
+      return cached;
+    const operation = selectOperation(document, operationName);
+    let plan = null;
+    if (operation) {
+      const sites = [];
+      const seen = new Set;
+      walkFields(operation, fragmentsOf(document), schema, (visit) => {
+        const { field, parentType, definition } = visit;
+        if (seen.has(field) || !isPaginated(visit, true))
+          return;
+        seen.add(field);
+        sites.push({
+          field,
+          label: `${parentType?.name ?? "?"}.${field.name.value}`,
+          takesFirst: takesFirst(definition)
+        });
+      });
+      plan = { operation, sites, rewrites: new Map };
+    }
+    byOperation.set(key, plan);
+    return plan;
+  };
+};
+var withDefaultPageSize = (document, fields, pageSize) => visit(document, {
+  Field(node) {
+    if (!fields.has(node))
+      return;
+    const first = {
+      kind: Kind.ARGUMENT,
+      name: { kind: Kind.NAME, value: "first" },
+      value: { kind: Kind.INT, value: String(pageSize) }
+    };
+    return {
+      ...node,
+      arguments: [
+        ...(node.arguments ?? []).filter((a) => a.name.value !== "first"),
+        first
+      ]
+    };
+  }
+});
+var createQueryLimitsPlugin = (config) => {
+  const maxCost = resolveMaxCost(config.maxCost);
+  const { maxPageSize, defaultPageSize } = resolvePageSizes(config);
+  const planFor = createPlanner();
+  const enforce = (args) => {
+    const { schema, document, operationName, variableValues } = args;
+    const plan = planFor(schema, document, operationName);
+    if (!plan)
+      return { document };
+    const variables = variablesWithDefaults(plan.operation, variableValues);
+    const errors = [];
+    const needDefault = [];
+    plan.sites.forEach((site, index) => {
+      const first = intArg(site.field, "first", variables);
+      const last = intArg(site.field, "last", variables);
+      for (const [name, value] of [
+        ["first", first],
+        ["last", last]
+      ]) {
+        if (value !== null && (value < 0 || value > maxPageSize)) {
+          errors.push(new GraphQLError(`\`${name}\` on ${site.label} must be between 0 and ${maxPageSize}, got ${value}. Request more rows a page at a time with \`after: pageInfo.endCursor\``, {
+            nodes: [site.field],
+            extensions: { code: "PAGE_SIZE_LIMIT", maxPageSize }
+          }));
+        }
+      }
+      if (first === null && last === null && site.takesFirst)
+        needDefault.push(index);
+    });
+    if (errors.length)
+      return { errors };
+    const cost = computeQueryCost(document, {
+      schema,
+      operationName,
+      variables: variableValues,
+      maxPageSize,
+      defaultPageSize,
+      objectCost: config.objectCost,
+      scalarCost: config.scalarCost,
+      depthCostFactor: config.depthCostFactor,
+      ignoreIntrospection: config.ignoreIntrospection
+    });
+    if (cost !== null && cost > maxCost) {
+      return {
+        errors: [
+          new GraphQLError(`Query Cost limit of ${maxCost} exceeded, found ${Math.ceil(cost)}. Request fewer rows per page (\`first\`) or fewer fields`, { extensions: { code: "QUERY_COST_LIMIT", maxCost } })
+        ]
+      };
+    }
+    if (!needDefault.length)
+      return { document };
+    const key = needDefault.join(",");
+    const cached = plan.rewrites.get(key);
+    if (cached)
+      return { document: cached };
+    const rewritten = withDefaultPageSize(document, new Set(needDefault.map((i) => plan.sites[i].field)), defaultPageSize);
+    if (plan.rewrites.size < MAX_REWRITES_PER_DOCUMENT)
+      plan.rewrites.set(key, rewritten);
+    return { document: rewritten };
+  };
+  return {
+    onExecute({ args, setResultAndStopExecution }) {
+      const result = enforce(args);
+      if (result.errors)
+        setResultAndStopExecution({ errors: result.errors });
+      else
+        args.document = result.document;
+    },
+    onSubscribe({ args, setResultAndStopExecution }) {
+      const result = enforce(args);
+      if (result.errors)
+        setResultAndStopExecution({ errors: result.errors });
+      else
+        args.document = result.document;
+    }
+  };
+};
 export {
   DEFAULT_MAX_PAGE_SIZE,
-  computeQueryCost
+  computeQueryCost,
+  createQueryLimitsPlugin
 };
