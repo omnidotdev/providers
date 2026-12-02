@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.23.1
+
+### Patch Changes
+
+- [#165](https://github.com/omnidotdev/providers/pull/165) [`a3bca12`](https://github.com/omnidotdev/providers/commit/a3bca120c929fbfa852a7d92cad076c62ef2a418) Thanks [@coopbri](https://github.com/coopbri)! - The query cost limit no longer multiplies a list selecting only its `totalCount` or `pageInfo` by the page size: Postgres counts those rows without returning them, so a count-only connection costs the same as a single object.
+
 ## 0.23.0
 
 ### Minor Changes
