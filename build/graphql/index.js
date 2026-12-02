@@ -18801,7 +18801,8 @@ var createArmorPlugins = (config) => {
     },
     maxDepth: {
       enabled: true,
-      n: config.maxDepth ?? 10
+      n: config.maxDepth ?? 10,
+      flattenFragments: true
     },
     costLimit: {
       enabled: true,
@@ -18809,6 +18810,7 @@ var createArmorPlugins = (config) => {
       objectCost: config.objectCost ?? 2,
       scalarCost: config.scalarCost ?? 1,
       depthCostFactor: config.depthCostFactor ?? 1.5,
+      flattenFragments: true,
       ignoreIntrospection: config.ignoreIntrospection ?? true
     }
   });
