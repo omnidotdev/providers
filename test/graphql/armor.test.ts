@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { buildSchema, parse, validate } from "graphql";
 
-import { createArmorPlugins } from "../../src/graphql/armor";
+import { DEFAULT_MAX_COST, createArmorPlugins } from "../../src/graphql/armor";
 
 import type { ValidationRule } from "graphql";
 
@@ -125,4 +125,21 @@ describe("createArmorPlugins", () => {
 
     expect(errors.some((m) => m.includes("Query depth limit"))).toBe(true);
   });
+
+  for (const maxCost of [Number.NaN, Number.POSITIVE_INFINITY, 0, -5]) {
+    it(`falls back to the default cost limit for maxCost ${maxCost}`, () => {
+      // `+process.env.X!` is NaN when the variable is unset, which used to
+      // disable the cost limit entirely
+      const overDefault = `{ node { children(first: 500) { ${"a ".repeat(DEFAULT_MAX_COST)} } } }`;
+
+      const errors = errorsFor(overDefault, maxCost);
+
+      expect(
+        errors.some((m) =>
+          m.includes(`Query Cost limit of ${DEFAULT_MAX_COST}`),
+        ),
+      ).toBe(true);
+      expect(errorsFor("{ node { a } }", maxCost)).toEqual([]);
+    });
+  }
 });
