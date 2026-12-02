@@ -1,0 +1,75 @@
+import type { Plugin } from "@envelop/types";
+import type { DocumentNode, GraphQLSchema } from "graphql";
+/**
+ * Largest page a paginated list field may return in one request. Fleet UIs
+ * show 10 to 50 rows per page, so 100 leaves room for pickers and batch views
+ * while keeping one page's database work and response size small. Anything
+ * that needs more pages through `after` and `pageInfo.endCursor`. An API can
+ * raise or lower it with `maxPageSize`
+ */
+declare const DEFAULT_MAX_PAGE_SIZE = 100;
+/**
+ * Cost limit used when `maxCost` is not a positive finite number. Services
+ * pass `+process.env.X!`, which is NaN when the variable is unset, and a NaN
+ * limit lets every query through, so fall back to this instead
+ */
+declare const DEFAULT_MAX_COST = 1000;
+type QueryLimitsConfig = {
+    /** Most a single operation may cost, see `computeQueryCost` */
+    maxCost: number;
+    /**
+     * Largest `first`/`last` a paginated field accepts; larger values are
+     * refused. Defaults to `DEFAULT_MAX_PAGE_SIZE` (100)
+     */
+    maxPageSize?: number;
+    /**
+     * Page size applied to a paginated field queried with neither `first` nor
+     * `last`, so an unpaginated query can never read a whole table. Defaults to
+     * `maxPageSize`, which keeps existing unpaginated reads of small lists whole
+     */
+    defaultPageSize?: number;
+    objectCost?: number;
+    scalarCost?: number;
+    depthCostFactor?: number;
+    ignoreIntrospection?: boolean;
+};
+type CostOptions = {
+    /** Paginated fields are read from the schema when given, else by shape */
+    schema?: GraphQLSchema;
+    /** Operation to price; required when the document holds several */
+    operationName?: string | null;
+    /** Variable values sent with the operation */
+    variables?: Record<string, unknown> | null;
+    maxPageSize?: number;
+    defaultPageSize?: number;
+    objectCost?: number;
+    scalarCost?: number;
+    depthCostFactor?: number;
+    ignoreIntrospection?: boolean;
+};
+/**
+ * Price an operation. Every field costs `scalarCost` (1), or, with a
+ * selection, `objectCost` (2) plus `depthCostFactor` (1.5) times each
+ * selected field's cost, all times the number of rows it reads: a paginated
+ * field reads `first`/`last` rows, taken from the variables when they are
+ * variables, or the default page size when neither is given. Fragments are
+ * priced like the same selection written inline. Unlike graphql-armor's cost
+ * limit, which counts a `first` passed as a variable (or left out) as one row,
+ * the list size is always priced
+ * @returns The operation's cost, or `null` when the document has no such
+ * operation
+ */
+declare const computeQueryCost: (document: DocumentNode, options?: CostOptions) => number | null;
+/**
+ * Create the query limits plugin: it refuses a `first`/`last` over the max
+ * page size, gives every paginated field queried with neither the default
+ * page size, and refuses an operation whose cost (`computeQueryCost`, list
+ * sizes read from the request's variables) is over `maxCost`. It runs at
+ * execution, where variables are known, so a `first` passed as a variable is
+ * held to the same limits as one written inline
+ * @param config - Cost limit and page size settings
+ * @returns Envelop plugin
+ */
+declare const createQueryLimitsPlugin: (config: QueryLimitsConfig) => Plugin;
+export type { CostOptions, QueryLimitsConfig };
+export { DEFAULT_MAX_COST, DEFAULT_MAX_PAGE_SIZE, computeQueryCost, createQueryLimitsPlugin, };

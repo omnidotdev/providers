@@ -4,7 +4,9 @@ export { AuthenticationError, createAuthQueryClient, createGetOrganizationClaims
 export { createObserverPlugin } from "./observer";
 export { createOrganizationsPlugin } from "./organizations";
 export { PrimaryKeyMutationsOnlyPlugin } from "./primaryKeyMutationsOnly";
+export { DEFAULT_MAX_PAGE_SIZE, computeQueryCost, createQueryLimitsPlugin, } from "./queryLimits";
 export type { AccessTokenVerifier, AccessTokenVerifierConfig, VerifiedAccessToken, } from "./accessToken";
 export type { ArmorConfig } from "./armor";
 export type { IdentityProviderIdType, ObserverField } from "./observer";
 export type { OrganizationsPluginConfig } from "./organizations";
+export type { CostOptions, QueryLimitsConfig } from "./queryLimits";

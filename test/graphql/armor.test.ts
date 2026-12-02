@@ -1,10 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import { buildSchema, parse, validate } from "graphql";
+import { envelop, useEngine, useSchema } from "@envelop/core";
+import * as GraphQLJS from "graphql";
 
 import { DEFAULT_MAX_COST, createArmorPlugins } from "../../src/graphql/armor";
 
-import type { ValidationRule } from "graphql";
+import type { ExecutionResult, ValidationRule } from "graphql";
+
+const { buildSchema, parse, validate } = GraphQLJS;
 
 const schema = buildSchema(/* GraphQL */ `
   type Node {
@@ -43,6 +46,26 @@ const errorsFor = (query: string, maxCost = 1000) => {
   }
 };
 
+/** Execute a query through the armor plugins, returning its error messages */
+const executionErrorsFor = async (query: string, maxCost = 1000) => {
+  const getEnveloped = envelop({
+    plugins: [
+      useEngine(GraphQLJS),
+      useSchema(schema),
+      ...createArmorPlugins({ maxCost }),
+    ],
+  });
+  const { execute, contextFactory } = getEnveloped();
+  const result = (await execute({
+    schema,
+    document: parse(query),
+    rootValue: {},
+    contextValue: await contextFactory(),
+  })) as ExecutionResult;
+
+  return (result.errors ?? []).map((e) => e.message);
+};
+
 describe("createArmorPlugins", () => {
   it("returns an array of plugins", () => {
     const plugins = createArmorPlugins({ maxCost: 5000 });
@@ -70,7 +93,7 @@ describe("createArmorPlugins", () => {
     expect(plugins.length).toBeGreaterThan(0);
   });
 
-  it("prices a selection written with fragments like the same selection inlined", () => {
+  it("prices a selection written with fragments like the same selection inlined", async () => {
     // scores ~2300 when each spread counts as an extra nesting level (over the
     // 1000 limit), and ~640 flattened
     const query = /* GraphQL */ `
@@ -93,6 +116,7 @@ describe("createArmorPlugins", () => {
     `;
 
     expect(errorsFor(query)).toEqual([]);
+    expect(await executionErrorsFor(query)).toEqual([]);
   });
 
   it("measures depth through fragments like the same selection inlined", () => {
@@ -112,8 +136,10 @@ describe("createArmorPlugins", () => {
     expect(errorsFor(query)).toEqual([]);
   });
 
-  it("still rejects a query whose real cost is over the limit", () => {
-    const errors = errorsFor("{ node { children(first: 500) { a b c } } }");
+  it("still rejects a query whose real cost is over the limit", async () => {
+    const errors = await executionErrorsFor(
+      "{ node { children(first: 100) { a b c d e f g h } } }",
+    );
 
     expect(errors.some((m) => m.includes("Query Cost limit"))).toBe(true);
   });
@@ -127,19 +153,19 @@ describe("createArmorPlugins", () => {
   });
 
   for (const maxCost of [Number.NaN, Number.POSITIVE_INFINITY, 0, -5]) {
-    it(`falls back to the default cost limit for maxCost ${maxCost}`, () => {
+    it(`falls back to the default cost limit for maxCost ${maxCost}`, async () => {
       // `+process.env.X!` is NaN when the variable is unset, which used to
       // disable the cost limit entirely
-      const overDefault = `{ node { children(first: 500) { ${"a ".repeat(DEFAULT_MAX_COST)} } } }`;
+      const overDefault = `{ node { children(first: 100) { a b c d e f g h } } }`;
 
-      const errors = errorsFor(overDefault, maxCost);
+      const errors = await executionErrorsFor(overDefault, maxCost);
 
       expect(
         errors.some((m) =>
           m.includes(`Query Cost limit of ${DEFAULT_MAX_COST}`),
         ),
       ).toBe(true);
-      expect(errorsFor("{ node { a } }", maxCost)).toEqual([]);
+      expect(await executionErrorsFor("{ node { a } }", maxCost)).toEqual([]);
     });
   }
 });

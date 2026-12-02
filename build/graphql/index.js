@@ -4177,14 +4177,287 @@ class EnvelopArmor {
   }
 }
 
-// src/graphql/armor.ts
+// src/graphql/queryLimits.ts
+import { GraphQLError as GraphQLError8, Kind as Kind5, visit } from "graphql";
+var DEFAULT_MAX_PAGE_SIZE = 100;
 var DEFAULT_MAX_COST = 1000;
+var positiveInt = (value, fallback) => value !== undefined && Number.isInteger(value) && value > 0 ? value : fallback;
 var resolveMaxCost = (maxCost) => {
   if (Number.isFinite(maxCost) && maxCost > 0)
     return maxCost;
   console.warn(`GraphQL maxCost ${maxCost} is not a positive number, using the default query cost limit of ${DEFAULT_MAX_COST}`);
   return DEFAULT_MAX_COST;
 };
+var resolvePageSizes = (config) => {
+  const maxPageSize = positiveInt(config.maxPageSize, DEFAULT_MAX_PAGE_SIZE);
+  const defaultPageSize = Math.min(positiveInt(config.defaultPageSize, maxPageSize), maxPageSize);
+  return { maxPageSize, defaultPageSize };
+};
+var selectOperation = (document, operationName) => {
+  const operations = document.definitions.filter((d) => d.kind === Kind5.OPERATION_DEFINITION);
+  if (operationName) {
+    return operations.find((op) => op.name?.value === operationName);
+  }
+  return operations.length === 1 ? operations[0] : undefined;
+};
+var fragmentsOf = (document) => new Map(document.definitions.filter((d) => d.kind === Kind5.FRAGMENT_DEFINITION).map((d) => [d.name.value, d]));
+var variablesWithDefaults = (operation, variables) => {
+  const values = { ...variables };
+  for (const definition of operation.variableDefinitions ?? []) {
+    const name = definition.variable.name.value;
+    if (values[name] === undefined && definition.defaultValue) {
+      values[name] = definition.defaultValue.kind === Kind5.INT ? Number(definition.defaultValue.value) : null;
+    }
+  }
+  return values;
+};
+var intArg = (field, name, variables) => {
+  const arg = field.arguments?.find((a) => a.name.value === name);
+  if (!arg)
+    return null;
+  if (arg.value.kind === Kind5.INT)
+    return Number(arg.value.value);
+  if (arg.value.kind === Kind5.VARIABLE) {
+    const value = variables[arg.value.name.value];
+    return typeof value === "number" ? value : null;
+  }
+  return null;
+};
+var fieldDefinition = (parentType, name) => parentType && ("getFields" in parentType) && !("parseValue" in parentType) ? parentType.getFields()[name] : undefined;
+var namedType = (type) => {
+  let named = type;
+  while ("ofType" in named)
+    named = named.ofType;
+  return named;
+};
+var narrowType = (schema, typeName, fallback) => (schema && typeName ? schema.getType(typeName) : undefined) ?? fallback;
+var rootType = (schema, operation) => {
+  if (!schema)
+    return;
+  if (operation.operation === "mutation")
+    return schema.getMutationType() ?? undefined;
+  if (operation.operation === "subscription")
+    return schema.getSubscriptionType() ?? undefined;
+  return schema.getQueryType() ?? undefined;
+};
+var walkFields = (operation, fragments, schema, onField) => {
+  const walk = (selectionSet, parentType, inFragments) => {
+    for (const selection of selectionSet.selections) {
+      if (selection.kind === Kind5.FIELD) {
+        const definition = fieldDefinition(parentType, selection.name.value);
+        onField({ field: selection, parentType, definition });
+        if (selection.selectionSet) {
+          walk(selection.selectionSet, definition ? namedType(definition.type) : undefined, inFragments);
+        }
+      } else if (selection.kind === Kind5.INLINE_FRAGMENT) {
+        walk(selection.selectionSet, narrowType(schema, selection.typeCondition?.name.value, parentType), inFragments);
+      } else {
+        const name = selection.name.value;
+        const fragment = fragments.get(name);
+        if (!fragment || inFragments.has(name))
+          continue;
+        walk(fragment.selectionSet, narrowType(schema, fragment.typeCondition.name.value, parentType), new Set(inFragments).add(name));
+      }
+    }
+  };
+  walk(operation.selectionSet, rootType(schema, operation), new Set);
+};
+var takesFirst = (definition) => !!definition?.args.some((a) => a.name === "first");
+var isPaginated = ({ field, definition }, hasSchema) => {
+  if (hasSchema)
+    return takesFirst(definition);
+  if (field.arguments?.some((a) => a.name.value === "first" || a.name.value === "last"))
+    return true;
+  return !!field.selectionSet?.selections.some((s) => s.kind === Kind5.FIELD && (s.name.value === "nodes" || s.name.value === "edges"));
+};
+var pageSizeOf = (field, variables, maxPageSize, defaultPageSize) => {
+  const sizes = [
+    intArg(field, "first", variables),
+    intArg(field, "last", variables)
+  ].filter((n) => n !== null);
+  if (!sizes.length)
+    return defaultPageSize;
+  return Math.max(Math.min(...sizes, maxPageSize), 0);
+};
+var computeQueryCost = (document, options = {}) => {
+  const operation = selectOperation(document, options.operationName);
+  if (!operation)
+    return null;
+  const { schema } = options;
+  const { maxPageSize, defaultPageSize } = resolvePageSizes(options);
+  const objectCost = options.objectCost ?? 2;
+  const scalarCost = options.scalarCost ?? 1;
+  const depthCostFactor = options.depthCostFactor ?? 1.5;
+  const ignoreIntrospection = options.ignoreIntrospection ?? true;
+  const fragments = fragmentsOf(document);
+  const variables = variablesWithDefaults(operation, options.variables);
+  const selectionCost = (selectionSet, parentType, inFragments) => {
+    let cost = 0;
+    for (const selection of selectionSet.selections) {
+      if (selection.kind === Kind5.FIELD) {
+        cost += fieldCost(selection, parentType, inFragments);
+      } else if (selection.kind === Kind5.INLINE_FRAGMENT) {
+        cost += selectionCost(selection.selectionSet, narrowType(schema, selection.typeCondition?.name.value, parentType), inFragments);
+      } else {
+        const name = selection.name.value;
+        const fragment = fragments.get(name);
+        if (!fragment || inFragments.has(name))
+          continue;
+        cost += selectionCost(fragment.selectionSet, narrowType(schema, fragment.typeCondition.name.value, parentType), new Set(inFragments).add(name));
+      }
+    }
+    return cost;
+  };
+  const fieldCost = (field, parentType, inFragments) => {
+    const name = field.name.value;
+    if (ignoreIntrospection && (name === "__schema" || name === "__type"))
+      return 0;
+    if (!field.selectionSet)
+      return scalarCost;
+    const definition = fieldDefinition(parentType, name);
+    const childType = definition ? namedType(definition.type) : undefined;
+    const rows = isPaginated({ field, parentType, definition }, !!schema) ? Math.max(pageSizeOf(field, variables, maxPageSize, defaultPageSize), 1) : 1;
+    return (objectCost + depthCostFactor * selectionCost(field.selectionSet, childType, inFragments)) * rows;
+  };
+  return selectionCost(operation.selectionSet, rootType(schema, operation), new Set);
+};
+var MAX_REWRITES_PER_DOCUMENT = 32;
+var createPlanner = () => {
+  const cache = new WeakMap;
+  return (schema, document, operationName) => {
+    let bySchema = cache.get(schema);
+    if (!bySchema) {
+      bySchema = new WeakMap;
+      cache.set(schema, bySchema);
+    }
+    let byOperation = bySchema.get(document);
+    if (!byOperation) {
+      byOperation = new Map;
+      bySchema.set(document, byOperation);
+    }
+    const key = operationName ?? "";
+    const cached = byOperation.get(key);
+    if (cached !== undefined)
+      return cached;
+    const operation = selectOperation(document, operationName);
+    let plan = null;
+    if (operation) {
+      const sites = [];
+      const seen = new Set;
+      walkFields(operation, fragmentsOf(document), schema, (visit) => {
+        const { field, parentType, definition } = visit;
+        if (seen.has(field) || !isPaginated(visit, true))
+          return;
+        seen.add(field);
+        sites.push({
+          field,
+          label: `${parentType?.name ?? "?"}.${field.name.value}`,
+          takesFirst: takesFirst(definition)
+        });
+      });
+      plan = { operation, sites, rewrites: new Map };
+    }
+    byOperation.set(key, plan);
+    return plan;
+  };
+};
+var withDefaultPageSize = (document, fields, pageSize) => visit(document, {
+  Field(node) {
+    if (!fields.has(node))
+      return;
+    const first = {
+      kind: Kind5.ARGUMENT,
+      name: { kind: Kind5.NAME, value: "first" },
+      value: { kind: Kind5.INT, value: String(pageSize) }
+    };
+    return {
+      ...node,
+      arguments: [
+        ...(node.arguments ?? []).filter((a) => a.name.value !== "first"),
+        first
+      ]
+    };
+  }
+});
+var createQueryLimitsPlugin = (config) => {
+  const maxCost = resolveMaxCost(config.maxCost);
+  const { maxPageSize, defaultPageSize } = resolvePageSizes(config);
+  const planFor = createPlanner();
+  const enforce = (args) => {
+    const { schema, document, operationName, variableValues } = args;
+    const plan = planFor(schema, document, operationName);
+    if (!plan)
+      return { document };
+    const variables = variablesWithDefaults(plan.operation, variableValues);
+    const errors = [];
+    const needDefault = [];
+    plan.sites.forEach((site, index) => {
+      const first = intArg(site.field, "first", variables);
+      const last = intArg(site.field, "last", variables);
+      for (const [name, value] of [
+        ["first", first],
+        ["last", last]
+      ]) {
+        if (value !== null && (value < 0 || value > maxPageSize)) {
+          errors.push(new GraphQLError8(`\`${name}\` on ${site.label} must be between 0 and ${maxPageSize}, got ${value}. Request more rows a page at a time with \`after: pageInfo.endCursor\``, {
+            nodes: [site.field],
+            extensions: { code: "PAGE_SIZE_LIMIT", maxPageSize }
+          }));
+        }
+      }
+      if (first === null && last === null && site.takesFirst)
+        needDefault.push(index);
+    });
+    if (errors.length)
+      return { errors };
+    const cost = computeQueryCost(document, {
+      schema,
+      operationName,
+      variables: variableValues,
+      maxPageSize,
+      defaultPageSize,
+      objectCost: config.objectCost,
+      scalarCost: config.scalarCost,
+      depthCostFactor: config.depthCostFactor,
+      ignoreIntrospection: config.ignoreIntrospection
+    });
+    if (cost !== null && cost > maxCost) {
+      return {
+        errors: [
+          new GraphQLError8(`Query Cost limit of ${maxCost} exceeded, found ${Math.ceil(cost)}. Request fewer rows per page (\`first\`) or fewer fields`, { extensions: { code: "QUERY_COST_LIMIT", maxCost } })
+        ]
+      };
+    }
+    if (!needDefault.length)
+      return { document };
+    const key = needDefault.join(",");
+    const cached = plan.rewrites.get(key);
+    if (cached)
+      return { document: cached };
+    const rewritten = withDefaultPageSize(document, new Set(needDefault.map((i) => plan.sites[i].field)), defaultPageSize);
+    if (plan.rewrites.size < MAX_REWRITES_PER_DOCUMENT)
+      plan.rewrites.set(key, rewritten);
+    return { document: rewritten };
+  };
+  return {
+    onExecute({ args, setResultAndStopExecution }) {
+      const result = enforce(args);
+      if (result.errors)
+        setResultAndStopExecution({ errors: result.errors });
+      else
+        args.document = result.document;
+    },
+    onSubscribe({ args, setResultAndStopExecution }) {
+      const result = enforce(args);
+      if (result.errors)
+        setResultAndStopExecution({ errors: result.errors });
+      else
+        args.document = result.document;
+    }
+  };
+};
+
+// src/graphql/armor.ts
 var createArmorPlugins = (config) => {
   const armor = new EnvelopArmor({
     blockFieldSuggestion: {
@@ -4196,16 +4469,13 @@ var createArmorPlugins = (config) => {
       flattenFragments: true
     },
     costLimit: {
-      enabled: true,
-      maxCost: resolveMaxCost(config.maxCost),
-      objectCost: config.objectCost ?? 2,
-      scalarCost: config.scalarCost ?? 1,
-      depthCostFactor: config.depthCostFactor ?? 1.5,
-      flattenFragments: true,
-      ignoreIntrospection: config.ignoreIntrospection ?? true
+      enabled: false
     }
   });
-  return armor.protect().plugins;
+  return [
+    ...armor.protect().plugins,
+    createQueryLimitsPlugin(config)
+  ];
 };
 // src/graphql/observer.ts
 import { EXPORTABLE } from "graphile-export/helpers";
@@ -4307,13 +4577,16 @@ var PrimaryKeyMutationsOnlyPlugin = {
 export {
   ACCESS_TOKEN_ERROR,
   AuthenticationError,
+  DEFAULT_MAX_PAGE_SIZE,
   PrimaryKeyMutationsOnlyPlugin,
+  computeQueryCost,
   createAccessTokenVerifier,
   createArmorPlugins,
   createAuthQueryClient,
   createGetOrganizationClaimsFromCache,
   createObserverPlugin,
   createOrganizationsPlugin,
+  createQueryLimitsPlugin,
   extractBearerToken,
   isIntrospectionQuery,
   isJwtFormat,
