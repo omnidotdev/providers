@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.22.5
+
+### Patch Changes
+
+- [#161](https://github.com/omnidotdev/providers/pull/161) [`eada960`](https://github.com/omnidotdev/providers/commit/eada960069a0ee29d0811b3ccc75615caff7ea3c) Thanks [@coopbri](https://github.com/coopbri)! - GraphQL queries refused by the armor limits now get the readable limit error in services that bundle their server with `bun build` too (v0.22.4 fixed it only for unbundled servers): the graphql entry bundles graphql-armor's ESM build, so it imports graphql statically and the service's bundler resolves it to the same copy as its GraphQL server.
+
 ## 0.22.4
 
 ### Patch Changes
