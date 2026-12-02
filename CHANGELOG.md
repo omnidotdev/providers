@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.22.4
+
+### Patch Changes
+
+- [#159](https://github.com/omnidotdev/providers/pull/159) [`15e766c`](https://github.com/omnidotdev/providers/commit/15e766c5f61105c31b73619340be0df85b960f74) Thanks [@coopbri](https://github.com/coopbri)! - GraphQL queries refused by the armor cost, depth or token limits now get the readable limit error instead of a 500 "Unexpected error": the graphql entry uses the service's own graphql copy instead of bundling one. A missing or malformed `maxCost` (NaN when the env var is unset) now falls back to a default cost limit of 1000 instead of disabling the limit.
+
 ## 0.22.3
 
 ### Patch Changes
