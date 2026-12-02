@@ -15,26 +15,53 @@
 
 const DEFAULT_GRAPHQL_URL = "https://api.omni.dev/graphql";
 
-/** The public catalog surface. `products` is `is_public`-filtered server-side. */
-export const PUBLIC_CATALOG_QUERY = `{
-  realms(first: 100) { nodes { slug name icon tagline description } }
-  products(first: 200) {
-    nodes {
-      slug name icon description tagline websiteUrl docsUrl repoUrl license brand logo
+/**
+ * Selection of each public catalog list. Nested lists carry an explicit page
+ * size: a product has a handful of deployment methods and a link a few
+ * relation types
+ */
+const CATALOG_SELECTIONS = {
+  realms: "slug name icon tagline description",
+  products: `slug name icon description tagline websiteUrl docsUrl repoUrl license brand logo
       selfHostable releaseDate status realm { slug }
-      productDeploymentMethods { nodes { deploymentMethod { slug } } }
-    }
-  }
-  bundles(first: 50) {
+      productDeploymentMethods(first: 20) { nodes { deploymentMethod { slug } } }`,
+  bundles: `slug name description appGrants monthlyPrice yearlyPrice
+      monthlyAiCredits`,
+  productLinks: `slug sourceProduct { slug } targetProduct { slug } description status
+      productLinkRelations(first: 20) { nodes { relationType { slug } } }`,
+} as const;
+
+type CatalogList = keyof typeof CATALOG_SELECTIONS;
+
+/**
+ * Largest page omni-api serves in one request; a list longer than this is
+ * read a page at a time
+ */
+const CATALOG_PAGE_SIZE = 100;
+
+const PAGE_INFO = "pageInfo { hasNextPage endCursor }";
+
+/**
+ * The public catalog surface, first page of each list. `products` is
+ * `is_public`-filtered server-side. Lists with more rows than a page are read
+ * on through `catalogPageQuery`
+ */
+export const PUBLIC_CATALOG_QUERY = `{
+${(Object.keys(CATALOG_SELECTIONS) as CatalogList[])
+  .map(
+    (list) =>
+      `  ${list}(first: ${CATALOG_PAGE_SIZE}) {\n    ${PAGE_INFO}\n    nodes {\n      ${CATALOG_SELECTIONS[list]}\n    }\n  }`,
+  )
+  .join("\n")}
+}`;
+
+/** The next page of one catalog list, after `$after` */
+const catalogPageQuery = (list: CatalogList) =>
+  `query CatalogPage($after: Cursor) {
+  ${list}(first: ${CATALOG_PAGE_SIZE}, after: $after) {
+    ${PAGE_INFO}
     nodes {
-      slug name description appGrants monthlyPrice yearlyPrice
-      monthlyAiCredits
-    }
-  }
-  productLinks(first: 1000) {
-    nodes {
-      slug sourceProduct { slug } targetProduct { slug } description status
-      productLinkRelations { nodes { relationType { slug } } }
+      ${CATALOG_SELECTIONS[list]}
     }
   }
 }`;
@@ -157,7 +184,10 @@ export interface PublicCatalog {
   connections: PublicConnection[];
 }
 
-type Nodes<T> = { nodes: T[] };
+type Nodes<T> = {
+  nodes: T[];
+  pageInfo?: { hasNextPage: boolean; endCursor?: string | null } | null;
+};
 interface CatalogGqlData {
   realms: Nodes<{
     slug: string;
@@ -340,26 +370,52 @@ export const fetchPublicCatalog = async (
 ): Promise<PublicCatalog> => {
   const { url = DEFAULT_GRAPHQL_URL, fetch = globalThis.fetch } = options;
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ query: PUBLIC_CATALOG_QUERY }),
-  });
+  const request = async (
+    query: string,
+    variables?: Record<string, unknown>,
+  ): Promise<CatalogGqlData> => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query, variables }),
+    });
 
-  if (!res.ok) {
-    throw new Error(`omni-api ${url} returned ${res.status}`);
-  }
+    if (!res.ok) {
+      throw new Error(`omni-api ${url} returned ${res.status}`);
+    }
 
-  const payload = (await res.json()) as {
-    errors?: unknown;
-    data?: CatalogGqlData;
+    const payload = (await res.json()) as {
+      errors?: unknown;
+      data?: CatalogGqlData;
+    };
+
+    if (payload.errors || !payload.data) {
+      throw new Error("omni-api returned no usable catalog");
+    }
+
+    return payload.data;
   };
 
-  if (payload.errors || !payload.data) {
-    throw new Error("omni-api returned no usable catalog");
+  const data = await request(PUBLIC_CATALOG_QUERY);
+
+  // read on through any list longer than a page
+  for (const list of Object.keys(CATALOG_SELECTIONS) as CatalogList[]) {
+    const connection = data[list] as Nodes<unknown>;
+    let pageInfo = connection.pageInfo;
+
+    while (pageInfo?.hasNextPage && pageInfo.endCursor) {
+      const next = (
+        await request(catalogPageQuery(list), {
+          after: pageInfo.endCursor,
+        })
+      )[list] as Nodes<unknown>;
+
+      connection.nodes.push(...next.nodes);
+      pageInfo = next.pageInfo;
+    }
   }
 
-  return normalizePublicCatalog(payload.data);
+  return normalizePublicCatalog(data);
 };
 
 /**

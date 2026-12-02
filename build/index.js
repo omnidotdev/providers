@@ -82940,25 +82940,32 @@ var OMNI_COMMUNITY_SOCIAL_LINKS = [
 ];
 // src/catalog/index.ts
 var DEFAULT_GRAPHQL_URL = "https://api.omni.dev/graphql";
-var PUBLIC_CATALOG_QUERY = `{
-  realms(first: 100) { nodes { slug name icon tagline description } }
-  products(first: 200) {
-    nodes {
-      slug name icon description tagline websiteUrl docsUrl repoUrl license brand logo
+var CATALOG_SELECTIONS = {
+  realms: "slug name icon tagline description",
+  products: `slug name icon description tagline websiteUrl docsUrl repoUrl license brand logo
       selfHostable releaseDate status realm { slug }
-      productDeploymentMethods { nodes { deploymentMethod { slug } } }
-    }
-  }
-  bundles(first: 50) {
+      productDeploymentMethods(first: 20) { nodes { deploymentMethod { slug } } }`,
+  bundles: `slug name description appGrants monthlyPrice yearlyPrice
+      monthlyAiCredits`,
+  productLinks: `slug sourceProduct { slug } targetProduct { slug } description status
+      productLinkRelations(first: 20) { nodes { relationType { slug } } }`
+};
+var CATALOG_PAGE_SIZE = 100;
+var PAGE_INFO = "pageInfo { hasNextPage endCursor }";
+var PUBLIC_CATALOG_QUERY = `{
+${Object.keys(CATALOG_SELECTIONS).map((list) => `  ${list}(first: ${CATALOG_PAGE_SIZE}) {
+    ${PAGE_INFO}
     nodes {
-      slug name description appGrants monthlyPrice yearlyPrice
-      monthlyAiCredits
+      ${CATALOG_SELECTIONS[list]}
     }
-  }
-  productLinks(first: 1000) {
+  }`).join(`
+`)}
+}`;
+var catalogPageQuery = (list) => `query CatalogPage($after: Cursor) {
+  ${list}(first: ${CATALOG_PAGE_SIZE}, after: $after) {
+    ${PAGE_INFO}
     nodes {
-      slug sourceProduct { slug } targetProduct { slug } description status
-      productLinkRelations { nodes { relationType { slug } } }
+      ${CATALOG_SELECTIONS[list]}
     }
   }
 }`;
@@ -83029,19 +83036,34 @@ var toBrandTokens = (product) => {
 };
 var fetchPublicCatalog = async (options = {}) => {
   const { url = DEFAULT_GRAPHQL_URL, fetch: fetch2 = globalThis.fetch } = options;
-  const res = await fetch2(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ query: PUBLIC_CATALOG_QUERY })
-  });
-  if (!res.ok) {
-    throw new Error(`omni-api ${url} returned ${res.status}`);
+  const request = async (query, variables) => {
+    const res = await fetch2(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query, variables })
+    });
+    if (!res.ok) {
+      throw new Error(`omni-api ${url} returned ${res.status}`);
+    }
+    const payload = await res.json();
+    if (payload.errors || !payload.data) {
+      throw new Error("omni-api returned no usable catalog");
+    }
+    return payload.data;
+  };
+  const data = await request(PUBLIC_CATALOG_QUERY);
+  for (const list of Object.keys(CATALOG_SELECTIONS)) {
+    const connection = data[list];
+    let pageInfo = connection.pageInfo;
+    while (pageInfo?.hasNextPage && pageInfo.endCursor) {
+      const next = (await request(catalogPageQuery(list), {
+        after: pageInfo.endCursor
+      }))[list];
+      connection.nodes.push(...next.nodes);
+      pageInfo = next.pageInfo;
+    }
   }
-  const payload = await res.json();
-  if (payload.errors || !payload.data) {
-    throw new Error("omni-api returned no usable catalog");
-  }
-  return normalizePublicCatalog(payload.data);
+  return normalizePublicCatalog(data);
 };
 var NEW_PRODUCT_WINDOW_DAYS = 30;
 var DAY_MS = 24 * 60 * 60 * 1000;

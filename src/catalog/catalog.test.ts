@@ -171,6 +171,56 @@ describe("fetchPublicCatalog", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  test("reads a list longer than a page a page at a time", async () => {
+    const [first] = sampleData.productLinks.nodes;
+    const second = {
+      ...first,
+      slug: "orin-runa",
+      sourceProduct: { slug: "orin" },
+      targetProduct: { slug: "runa" },
+    };
+    const fetch = mock(async (_url: string, init: RequestInit) => {
+      const { query, variables } = JSON.parse(init.body as string) as {
+        query: string;
+        variables?: { after?: string };
+      };
+
+      if (!variables?.after) {
+        expect(query).toContain("productLinks(first: 100)");
+
+        return okResponse({
+          ...sampleData,
+          productLinks: {
+            nodes: [first],
+            pageInfo: { hasNextPage: true, endCursor: "c1" },
+          },
+        });
+      }
+
+      expect(query).toContain("productLinks(first: 100, after: $after)");
+      expect(variables.after).toBe("c1");
+
+      return okResponse({
+        productLinks: {
+          nodes: [second],
+          pageInfo: { hasNextPage: false, endCursor: "c2" },
+        },
+      });
+    });
+
+    const catalog = await fetchPublicCatalog({
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    });
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(catalog.connections.map((c) => c.source)).toEqual(["runa", "orin"]);
+  });
+
+  test("asks for no list page over 100 rows", () => {
+    for (const [, size] of PUBLIC_CATALOG_QUERY.matchAll(/first: (\d+)/g))
+      expect(Number(size)).toBeLessThanOrEqual(100);
+  });
+
   test("throws on a non-ok response", async () => {
     const fetch = mock(async () => ({ ok: false, status: 503 }) as Response);
     expect(

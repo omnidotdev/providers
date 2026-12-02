@@ -12,8 +12,12 @@
  * product. Callers own their own fallback (e.g. a committed snapshot) since
  * this throws on a failed fetch.
  */
-/** The public catalog surface. `products` is `is_public`-filtered server-side. */
-export declare const PUBLIC_CATALOG_QUERY = "{\n  realms(first: 100) { nodes { slug name icon tagline description } }\n  products(first: 200) {\n    nodes {\n      slug name icon description tagline websiteUrl docsUrl repoUrl license brand logo\n      selfHostable releaseDate status realm { slug }\n      productDeploymentMethods { nodes { deploymentMethod { slug } } }\n    }\n  }\n  bundles(first: 50) {\n    nodes {\n      slug name description appGrants monthlyPrice yearlyPrice\n      monthlyAiCredits\n    }\n  }\n  productLinks(first: 1000) {\n    nodes {\n      slug sourceProduct { slug } targetProduct { slug } description status\n      productLinkRelations { nodes { relationType { slug } } }\n    }\n  }\n}";
+/**
+ * The public catalog surface, first page of each list. `products` is
+ * `is_public`-filtered server-side. Lists with more rows than a page are read
+ * on through `catalogPageQuery`
+ */
+export declare const PUBLIC_CATALOG_QUERY: string;
 export interface PublicRealm {
     slug: string;
     name: string;
@@ -126,6 +130,10 @@ export interface PublicCatalog {
 }
 type Nodes<T> = {
     nodes: T[];
+    pageInfo?: {
+        hasNextPage: boolean;
+        endCursor?: string | null;
+    } | null;
 };
 interface CatalogGqlData {
     realms: Nodes<{
