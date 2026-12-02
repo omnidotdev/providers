@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.25.3
+
+### Patch Changes
+
+- [`1abf065`](https://github.com/omnidotdev/providers/commit/1abf065eaf0adfbaa0e0bcb14d6e100e15c319cb) Thanks [@coopbri](https://github.com/coopbri)! - A service that bundles its server with `bun build` and does not install better-auth builds again: `redactSessionToken` loads `better-auth/api` through a non-literal specifier, so the bundler no longer tries to resolve the optional peer at build time.
+
 ## 0.25.2
 
 ### Patch Changes
