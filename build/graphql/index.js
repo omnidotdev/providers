@@ -4335,6 +4335,7 @@ var computeQueryCost = (document, options = {}) => {
   };
   return selectionCost(operation.selectionSet, rootType(schema, operation), new Set);
 };
+var REFUSED = { status: 400 };
 var MAX_REWRITES_PER_DOCUMENT = 32;
 var createPlanner = () => {
   const cache = new WeakMap;
@@ -4415,7 +4416,11 @@ var createQueryLimitsPlugin = (config) => {
         if (value !== null && (value < 0 || value > maxPageSize)) {
           errors.push(new GraphQLError8(`\`${name}\` on ${site.label} must be between 0 and ${maxPageSize}, got ${value}. Request more rows a page at a time with \`after: pageInfo.endCursor\``, {
             nodes: [site.field],
-            extensions: { code: "PAGE_SIZE_LIMIT", maxPageSize }
+            extensions: {
+              code: "PAGE_SIZE_LIMIT",
+              maxPageSize,
+              http: REFUSED
+            }
           }));
         }
       }
@@ -4438,7 +4443,9 @@ var createQueryLimitsPlugin = (config) => {
     if (cost !== null && cost > maxCost) {
       return {
         errors: [
-          new GraphQLError8(`Query Cost limit of ${maxCost} exceeded, found ${Math.ceil(cost)}. Request fewer rows per page (\`first\`) or fewer fields`, { extensions: { code: "QUERY_COST_LIMIT", maxCost } })
+          new GraphQLError8(`Query Cost limit of ${maxCost} exceeded, found ${Math.ceil(cost)}. Request fewer rows per page (\`first\`) or fewer fields`, {
+            extensions: { code: "QUERY_COST_LIMIT", maxCost, http: REFUSED }
+          })
         ]
       };
     }

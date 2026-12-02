@@ -476,6 +476,13 @@ type Plan = {
   rewrites: Map<string, DocumentNode>;
 };
 
+/**
+ * HTTP status for a refused request: a client error, so clients and proxies
+ * do not retry it the way they would a 5xx (GraphQL Yoga reads it off the
+ * error's `http` extension)
+ */
+const REFUSED = { status: 400 };
+
 /** Distinct default page size patterns cached per document */
 const MAX_REWRITES_PER_DOCUMENT = 32;
 
@@ -612,7 +619,11 @@ const createQueryLimitsPlugin = (config: QueryLimitsConfig): Plugin => {
               `\`${name}\` on ${site.label} must be between 0 and ${maxPageSize}, got ${value}. Request more rows a page at a time with \`after: pageInfo.endCursor\``,
               {
                 nodes: [site.field],
-                extensions: { code: "PAGE_SIZE_LIMIT", maxPageSize },
+                extensions: {
+                  code: "PAGE_SIZE_LIMIT",
+                  maxPageSize,
+                  http: REFUSED,
+                },
               },
             ),
           );
@@ -642,7 +653,9 @@ const createQueryLimitsPlugin = (config: QueryLimitsConfig): Plugin => {
         errors: [
           new GraphQLError(
             `Query Cost limit of ${maxCost} exceeded, found ${Math.ceil(cost)}. Request fewer rows per page (\`first\`) or fewer fields`,
-            { extensions: { code: "QUERY_COST_LIMIT", maxCost } },
+            {
+              extensions: { code: "QUERY_COST_LIMIT", maxCost, http: REFUSED },
+            },
           ),
         ],
       };
