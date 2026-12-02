@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.21.0
+
+### Minor Changes
+
+- [#149](https://github.com/omnidotdev/providers/pull/149) [`cfd763a`](https://github.com/omnidotdev/providers/commit/cfd763a1dacea52776e304a29686ec7321ebc682) Thanks [@coopbri](https://github.com/coopbri)! - `createModerator` results now carry `unavailable: true` when Say Less could not be asked or understood, so a caller can show "try again" for an outage instead of the content-refused message. A reply without a boolean `result.flagged` now counts as an outage (honoring `failClosed`) instead of passing as clean
+
 ## 0.20.0
 
 ### Minor Changes
