@@ -5737,10 +5737,11 @@ function createOidcClient(config) {
   return { verifyIdToken, fetchUserInfo, getDiscovery, getJwks, clearCache };
 }
 // src/auth/redactSessionToken.ts
+var BETTER_AUTH_API = "better-auth/api";
 var redactSessionToken = () => {
   let middleware;
   const load = () => {
-    middleware ??= import("better-auth/api").then(({ createAuthMiddleware }) => createAuthMiddleware(async (ctx) => {
+    middleware ??= import(BETTER_AUTH_API).then(({ createAuthMiddleware }) => createAuthMiddleware(async (ctx) => {
       const returned = ctx.context.returned;
       if (!returned || typeof returned !== "object" || returned instanceof Response || !returned.session || !("token" in returned.session)) {
         return;
