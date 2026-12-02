@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.25.2
+
+### Patch Changes
+
+- [#173](https://github.com/omnidotdev/providers/pull/173) [`0ba40cb`](https://github.com/omnidotdev/providers/commit/0ba40cbe6d593d8c5120f50b3a0f2cc915d91e4a) Thanks [@coopbri](https://github.com/coopbri)! - A request refused by the query limits plugin (page size or cost) now answers HTTP 400 instead of 200, so clients and proxies treat it as a client error and do not retry it.
+
 ## 0.25.1
 
 ### Patch Changes
