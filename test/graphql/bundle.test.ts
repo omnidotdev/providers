@@ -18,7 +18,11 @@ describe("graphql entry bundle", () => {
     expect(bundle).not.toContain("class GraphQLError");
   });
 
-  it("loads graphql from the consumer", () => {
-    expect(bundle).toMatch(/__require\("graphql"\)|from "graphql"/);
+  it("imports graphql statically from the consumer", () => {
+    // a runtime require of graphql is invisible to a service that bundles its
+    // server, which then loads a second (CJS) graphql copy next to its bundled
+    // one and masks every armor rejection as a 500
+    expect(bundle).toContain('from "graphql"');
+    expect(bundle).not.toMatch(/require\w*\("graphql/);
   });
 });
