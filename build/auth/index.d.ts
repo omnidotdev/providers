@@ -1,3 +1,5 @@
+export { ACCESS_TOKEN_ERROR, createAccessTokenVerifier, isJwtFormat, } from "../graphql/accessToken";
+export { AuthenticationError, createAuthQueryClient, createGetOrganizationClaimsFromCache, extractBearerToken, } from "../graphql/authentication";
 export { createAuthCache } from "./cache";
 export { extractOrgClaims } from "./claims";
 export { GATEKEEPER_CLIENT_IP_HEADER, GATEKEEPER_FORWARDER_HEADER, gatekeeperForwardingHeaders, } from "./gatekeeperForwarding";
@@ -14,6 +16,7 @@ export { switchAccountParams } from "./switchAccount";
 export { ensureFreshAccessToken, isIdTokenExpired, isInvalidGrant, } from "./token";
 export { OMNI_CLAIMS_NAMESPACE } from "./types";
 export { normalizeWorkspaceLinks, publicWorkspaceLinks, } from "./workspaceLinks";
+export type { AccessTokenVerifier, AccessTokenVerifierConfig, VerifiedAccessToken, } from "../graphql/accessToken";
 export type { AuthCache, AuthCacheConfig, CachedAuthData } from "./cache";
 export type { GatekeeperForwarder } from "./gatekeeperForwarding";
 export type { GatekeeperInvitation, GatekeeperMember, GatekeeperMemberRole, GatekeeperOrganization, InvitationValidationResult, InviteTimeInfo, ValidateInvitationParams, } from "./gatekeeperOrg";

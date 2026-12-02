@@ -1,3 +1,18 @@
+// The resource-server token check lives with the GraphQL auth helpers (it
+// shares their userinfo cache) and is re-exported here so APIs whose
+// PostGraphile predates the graphql entry's plugins, and plain REST routes,
+// can use it without importing that entry
+export {
+  ACCESS_TOKEN_ERROR,
+  createAccessTokenVerifier,
+  isJwtFormat,
+} from "../graphql/accessToken";
+export {
+  AuthenticationError,
+  createAuthQueryClient,
+  createGetOrganizationClaimsFromCache,
+  extractBearerToken,
+} from "../graphql/authentication";
 export { createAuthCache } from "./cache";
 export { extractOrgClaims } from "./claims";
 export {
@@ -36,6 +51,11 @@ export {
   publicWorkspaceLinks,
 } from "./workspaceLinks";
 
+export type {
+  AccessTokenVerifier,
+  AccessTokenVerifierConfig,
+  VerifiedAccessToken,
+} from "../graphql/accessToken";
 export type { AuthCache, AuthCacheConfig, CachedAuthData } from "./cache";
 export type { GatekeeperForwarder } from "./gatekeeperForwarding";
 export type {
