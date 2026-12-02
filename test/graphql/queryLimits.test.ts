@@ -87,6 +87,7 @@ describe("createQueryLimitsPlugin page sizes", () => {
       `\`first\` on Query.items must be between 0 and ${DEFAULT_MAX_PAGE_SIZE}, got 500`,
     );
     expect(result.errors?.[0]?.extensions?.code).toBe("PAGE_SIZE_LIMIT");
+    expect(result.errors?.[0]?.extensions?.http).toEqual({ status: 400 });
     expect(pageSizesSeen).toEqual([]);
   });
 
@@ -221,6 +222,7 @@ describe("createQueryLimitsPlugin cost", () => {
       `Query Cost limit of ${maxCost} exceeded`,
     );
     expect(refused.errors?.[0]?.extensions?.code).toBe("QUERY_COST_LIMIT");
+    expect(refused.errors?.[0]?.extensions?.http).toEqual({ status: 400 });
     expect(pageSizesSeen).toEqual([]);
   });
 
