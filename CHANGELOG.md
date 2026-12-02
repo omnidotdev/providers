@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.25.0
+
+### Minor Changes
+
+- [#169](https://github.com/omnidotdev/providers/pull/169) [`2d072f5`](https://github.com/omnidotdev/providers/commit/2d072f544d0a13c64eaa092fc96cbd1062d3b68e) Thanks [@coopbri](https://github.com/coopbri)! - `@omnidotdev/providers/graphql-cost` also exports `createQueryLimitsPlugin`, so a GraphQL server whose Postgraphile predates the utilities the `graphql` entry loads (or that does not have graphile-export installed) can adopt the page size and cost limits.
+
 ## 0.24.0
 
 ### Minor Changes
