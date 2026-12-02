@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.22.3
+
+### Patch Changes
+
+- [#157](https://github.com/omnidotdev/providers/pull/157) [`e092fcc`](https://github.com/omnidotdev/providers/commit/e092fcca4a21219032a1d6939c779874cbac56b6) Thanks [@coopbri](https://github.com/coopbri)! - `createArmorPlugins` no longer rejects GraphQL queries as too expensive or too deep just for being written with fragments: a fragment spread now counts the same as the fields it selects, at the depth they sit
+
 ## 0.22.2
 
 ### Patch Changes
