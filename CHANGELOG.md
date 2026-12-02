@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.22.1
+
+### Patch Changes
+
+- [#153](https://github.com/omnidotdev/providers/pull/153) [`cfb1f10`](https://github.com/omnidotdev/providers/commit/cfb1f10e8bb06d28705de612cad23e55fa1db6ce) Thanks [@coopbri](https://github.com/coopbri)! - `createAccessTokenVerifier` now follows the fleet's userinfo outage policy: only a 5xx, a 429 or a network error counts as userinfo being unavailable (any other failure is a refusal), the last verified claims are served for at most 5 minutes during an outage with a warning logged, and a refused token's cached claims are dropped so a later outage cannot bring them back
+
 ## 0.22.0
 
 ### Minor Changes
