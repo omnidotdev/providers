@@ -5,6 +5,34 @@
  * dependencies externalized, then emits type declarations.
  */
 
+import { dirname, join } from "node:path";
+
+import type { BunPlugin } from "bun";
+
+/**
+ * Resolve graphql-armor packages to their ESM build (`module`) instead of
+ * their CJS `main`. Bundled CJS loads graphql through a runtime `require`,
+ * which a service that bundles its server (`bun build`) cannot dedupe: it
+ * pulls a second graphql copy (CJS) next to the bundled ESM one, so the
+ * GraphQLError armor throws is not recognized and gets masked as a 500. ESM
+ * keeps a static `import ... from "graphql"` the service's bundler resolves to
+ * the same copy GraphQL Yoga uses
+ */
+const armorEsm: BunPlugin = {
+  name: "graphql-armor-esm",
+  setup(build) {
+    build.onResolve(
+      { filter: /^@escape\.tech\/graphql-armor(-[a-z-]+)?$/ },
+      ({ path, resolveDir }) => {
+        const manifest = Bun.resolveSync(`${path}/package.json`, resolveDir);
+        const { module } = require(manifest) as { module: string };
+
+        return { path: join(dirname(manifest), module) };
+      },
+    );
+  },
+};
+
 const entries = [
   {
     entrypoint: "./src/index.ts",
@@ -201,6 +229,7 @@ const entries = [
       "postgraphile/grafast",
       "postgraphile/utils",
     ],
+    plugins: [armorEsm],
   },
   {
     entrypoint: "./src/graphql-surface/index.ts",
@@ -232,13 +261,14 @@ const entries = [
   },
 ];
 
-for (const { entrypoint, outdir, target, external } of entries) {
+for (const { entrypoint, outdir, target, external, plugins } of entries) {
   const result = await Bun.build({
     entrypoints: [entrypoint],
     outdir,
     format: "esm",
     target,
     external,
+    plugins,
     // Use production JSX runtime (react/jsx-runtime, not react/jsx-dev-runtime)
     define: { "process.env.NODE_ENV": '"production"' },
   });

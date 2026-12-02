@@ -1,1115 +1,3 @@
-var __create = Object.create;
-var __getProtoOf = Object.getPrototypeOf;
-var __defProp = Object.defineProperty;
-var __getOwnPropNames = Object.getOwnPropertyNames;
-var __hasOwnProp = Object.prototype.hasOwnProperty;
-function __accessProp(key) {
-  return this[key];
-}
-var __toESMCache_node;
-var __toESMCache_esm;
-var __toESM = (mod, isNodeMode, target) => {
-  var canCache = mod != null && typeof mod === "object";
-  if (canCache) {
-    var cache = isNodeMode ? __toESMCache_node ??= new WeakMap : __toESMCache_esm ??= new WeakMap;
-    var cached = cache.get(mod);
-    if (cached)
-      return cached;
-  }
-  target = mod != null ? __create(__getProtoOf(mod)) : {};
-  const to = isNodeMode || !mod || !mod.__esModule || !__hasOwnProp.call(mod, "default") ? __defProp(target, "default", { value: mod, enumerable: true }) : target;
-  if (mod && typeof mod === "object" || typeof mod === "function") {
-    for (let key of __getOwnPropNames(mod))
-      if (!__hasOwnProp.call(to, key))
-        __defProp(to, key, {
-          get: __accessProp.bind(mod, key),
-          enumerable: true
-        });
-  }
-  if (canCache)
-    cache.set(mod, to);
-  return to;
-};
-var __commonJS = (cb, mod) => () => (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);
-var __require = typeof require !== "undefined" ? require : (await import("node:module")).createRequire(import.meta.url);
-
-// node_modules/@escape.tech/graphql-armor-block-field-suggestions/dist/graphql-armor-block-field-suggestions.cjs.prod.js
-var require_graphql_armor_block_field_suggestions_cjs_prod = __commonJS(function(exports) {
-  Object.defineProperty(exports, "__esModule", { value: true });
-  var graphql = __require("graphql");
-  var blockFieldSuggestionsDefaultOptions = {
-    mask: "[Suggestion hidden]"
-  };
-  var formatter = (error, mask) => {
-    if (error instanceof graphql.GraphQLError) {
-      error.message = error.message.replace(/Did you mean ".+"\?/g, mask).trim();
-    }
-    return error;
-  };
-  var blockFieldSuggestionsPlugin = (options) => {
-    var _options$mask;
-    const mask = (_options$mask = options?.mask) !== null && _options$mask !== undefined ? _options$mask : blockFieldSuggestionsDefaultOptions.mask;
-    return {
-      onValidate: () => {
-        return function onValidateEnd({
-          valid,
-          result,
-          setResult
-        }) {
-          if (!valid) {
-            setResult(result.map((error) => formatter(error, mask)));
-          }
-        };
-      }
-    };
-  };
-  exports.blockFieldSuggestionsDefaultOptions = blockFieldSuggestionsDefaultOptions;
-  exports.blockFieldSuggestionsPlugin = blockFieldSuggestionsPlugin;
-});
-
-// node_modules/@escape.tech/graphql-armor-block-field-suggestions/dist/graphql-armor-block-field-suggestions.cjs.js
-var require_graphql_armor_block_field_suggestions_cjs = __commonJS(function(exports, module) {
-  if (true) {
-    module.exports = require_graphql_armor_block_field_suggestions_cjs_prod();
-  }
-});
-
-// node_modules/@escape.tech/graphql-armor-cost-limit/dist/graphql-armor-cost-limit.cjs.prod.js
-var require_graphql_armor_cost_limit_cjs_prod = __commonJS(function(exports) {
-  Object.defineProperty(exports, "__esModule", { value: true });
-  var graphql = __require("graphql");
-  function _toPrimitive(input, hint) {
-    if (typeof input !== "object" || input === null)
-      return input;
-    var prim = input[Symbol.toPrimitive];
-    if (prim !== undefined) {
-      var res = prim.call(input, hint || "default");
-      if (typeof res !== "object")
-        return res;
-      throw new TypeError("@@toPrimitive must return a primitive value.");
-    }
-    return (hint === "string" ? String : Number)(input);
-  }
-  function _toPropertyKey(arg) {
-    var key = _toPrimitive(arg, "string");
-    return typeof key === "symbol" ? key : String(key);
-  }
-  function _defineProperty(obj, key, value) {
-    key = _toPropertyKey(key);
-    if (key in obj) {
-      Object.defineProperty(obj, key, {
-        value,
-        enumerable: true,
-        configurable: true,
-        writable: true
-      });
-    } else {
-      obj[key] = value;
-    }
-    return obj;
-  }
-  var costLimitDefaultOptions = {
-    maxCost: 5000,
-    objectCost: 2,
-    scalarCost: 1,
-    depthCostFactor: 1.5,
-    flattenFragments: false,
-    fragmentRecursionCost: 1000,
-    ignoreIntrospection: true,
-    exposeLimits: true,
-    errorMessage: "Query validation error.",
-    onAccept: [],
-    onReject: [],
-    propagateOnRejection: true
-  };
-
-  class CostLimitVisitor {
-    constructor(context, options) {
-      _defineProperty(this, "OperationDefinition", undefined);
-      _defineProperty(this, "context", undefined);
-      _defineProperty(this, "config", undefined);
-      _defineProperty(this, "visitedFragments", undefined);
-      this.context = context;
-      this.config = Object.assign({}, costLimitDefaultOptions, ...Object.entries(options !== null && options !== undefined ? options : {}).map(([k, v]) => v === undefined ? {} : {
-        [k]: v
-      }));
-      this.visitedFragments = new Map;
-      this.OperationDefinition = {
-        enter: this.onOperationDefinitionEnter.bind(this)
-      };
-    }
-    onOperationDefinitionEnter(operation) {
-      const complexity = this.computeComplexity(operation);
-      if (complexity > this.config.maxCost) {
-        const message = this.config.exposeLimits ? `Query Cost limit of ${this.config.maxCost} exceeded, found ${complexity}.` : this.config.errorMessage;
-        const err = new graphql.GraphQLError(`Syntax Error: ${message}`);
-        for (const handler of this.config.onReject) {
-          handler(this.context, err);
-        }
-        if (this.config.propagateOnRejection) {
-          throw err;
-        }
-      } else {
-        for (const handler of this.config.onAccept) {
-          handler(this.context, {
-            n: complexity
-          });
-        }
-      }
-    }
-    computeComplexity(node, depth = 0) {
-      if (this.config.ignoreIntrospection && "name" in node && node.name?.value === "__schema" && node.kind === graphql.Kind.FIELD) {
-        return 0;
-      }
-      if (node.kind === graphql.Kind.OPERATION_DEFINITION) {
-        return node.selectionSet.selections.reduce((v, child) => v + this.computeComplexity(child, depth + 1), 0);
-      }
-      let cost = this.config.scalarCost;
-      if ("selectionSet" in node && node.selectionSet) {
-        cost = this.config.objectCost;
-        let setMultiplier = 1;
-        if ("arguments" in node && node.arguments) {
-          for (const arg of node.arguments) {
-            if (arg.name.value === "first" || arg.name.value === "last") {
-              if (arg.value.kind === "IntValue") {
-                var _parseInt;
-                setMultiplier = Math.max((_parseInt = parseInt(arg.value.value, 10)) !== null && _parseInt !== undefined ? _parseInt : 1, setMultiplier);
-              }
-              break;
-            }
-          }
-        }
-        for (const child of node.selectionSet.selections) {
-          if (this.config.flattenFragments && (child.kind === graphql.Kind.INLINE_FRAGMENT || child.kind === graphql.Kind.FRAGMENT_SPREAD)) {
-            cost += this.computeComplexity(child, depth);
-          } else {
-            cost += this.config.depthCostFactor * this.computeComplexity(child, depth + 1);
-          }
-        }
-        cost *= setMultiplier;
-      } else if (node.kind === graphql.Kind.FRAGMENT_SPREAD) {
-        if (this.visitedFragments.has(node.name.value)) {
-          var _this$visitedFragment;
-          const visitCost = (_this$visitedFragment = this.visitedFragments.get(node.name.value)) !== null && _this$visitedFragment !== undefined ? _this$visitedFragment : 0;
-          return cost + this.config.depthCostFactor * visitCost;
-        } else {
-          this.visitedFragments.set(node.name.value, -1);
-        }
-        const fragment = this.context.getFragment(node.name.value);
-        if (fragment) {
-          let fragmentCost;
-          if (this.config.flattenFragments) {
-            fragmentCost = this.computeComplexity(fragment, depth);
-            cost += fragmentCost;
-          } else {
-            fragmentCost = this.computeComplexity(fragment, depth + 1);
-            cost += this.config.depthCostFactor * fragmentCost;
-          }
-          if (this.visitedFragments.get(node.name.value) === -1) {
-            this.visitedFragments.set(node.name.value, fragmentCost);
-          }
-        }
-      }
-      return cost;
-    }
-  }
-  var costLimitRule = (options) => (context) => new CostLimitVisitor(context, options);
-  var costLimitPlugin = (options) => {
-    return {
-      onValidate({
-        addValidationRule
-      }) {
-        addValidationRule(costLimitRule(options));
-      }
-    };
-  };
-  exports.costLimitPlugin = costLimitPlugin;
-  exports.costLimitRule = costLimitRule;
-});
-
-// node_modules/@escape.tech/graphql-armor-cost-limit/dist/graphql-armor-cost-limit.cjs.js
-var require_graphql_armor_cost_limit_cjs = __commonJS(function(exports, module) {
-  if (true) {
-    module.exports = require_graphql_armor_cost_limit_cjs_prod();
-  }
-});
-
-// node_modules/@escape.tech/graphql-armor-max-aliases/dist/graphql-armor-max-aliases.cjs.prod.js
-var require_graphql_armor_max_aliases_cjs_prod = __commonJS(function(exports) {
-  Object.defineProperty(exports, "__esModule", { value: true });
-  var graphql = __require("graphql");
-  function _toPrimitive(input, hint) {
-    if (typeof input !== "object" || input === null)
-      return input;
-    var prim = input[Symbol.toPrimitive];
-    if (prim !== undefined) {
-      var res = prim.call(input, hint || "default");
-      if (typeof res !== "object")
-        return res;
-      throw new TypeError("@@toPrimitive must return a primitive value.");
-    }
-    return (hint === "string" ? String : Number)(input);
-  }
-  function _toPropertyKey(arg) {
-    var key = _toPrimitive(arg, "string");
-    return typeof key === "symbol" ? key : String(key);
-  }
-  function _defineProperty(obj, key, value) {
-    key = _toPropertyKey(key);
-    if (key in obj) {
-      Object.defineProperty(obj, key, {
-        value,
-        enumerable: true,
-        configurable: true,
-        writable: true
-      });
-    } else {
-      obj[key] = value;
-    }
-    return obj;
-  }
-  var maxAliasesDefaultOptions = {
-    n: 15,
-    allowList: ["__typename"],
-    exposeLimits: true,
-    errorMessage: "Query validation error.",
-    onAccept: [],
-    onReject: [],
-    propagateOnRejection: true
-  };
-
-  class MaxAliasesVisitor {
-    constructor(context, options) {
-      _defineProperty(this, "OperationDefinition", undefined);
-      _defineProperty(this, "context", undefined);
-      _defineProperty(this, "config", undefined);
-      _defineProperty(this, "visitedFragments", undefined);
-      this.context = context;
-      this.config = Object.assign({}, maxAliasesDefaultOptions, ...Object.entries(options !== null && options !== undefined ? options : {}).map(([k, v]) => v === undefined ? {} : {
-        [k]: v
-      }));
-      this.visitedFragments = new Map;
-      this.OperationDefinition = {
-        enter: this.onOperationDefinitionEnter.bind(this)
-      };
-    }
-    onOperationDefinitionEnter(operation) {
-      const aliases = this.countAliases(operation);
-      if (aliases > this.config.n) {
-        const message = this.config.exposeLimits ? `Aliases limit of ${this.config.n} exceeded, found ${aliases}.` : this.config.errorMessage;
-        const err = new graphql.GraphQLError(`Syntax Error: ${message}`);
-        for (const handler of this.config.onReject) {
-          handler(this.context, err);
-        }
-        if (this.config.propagateOnRejection) {
-          throw err;
-        }
-      } else {
-        for (const handler of this.config.onAccept) {
-          handler(this.context, {
-            n: aliases
-          });
-        }
-      }
-    }
-    countAliases(node) {
-      let aliases = 0;
-      if ("alias" in node && node.alias && !this.config.allowList.includes(node.alias.value) && !this.config.allowList.includes(node.name.value)) {
-        ++aliases;
-      }
-      if ("selectionSet" in node && node.selectionSet) {
-        for (const child of node.selectionSet.selections) {
-          aliases += this.countAliases(child);
-        }
-      } else if (node.kind === graphql.Kind.FRAGMENT_SPREAD) {
-        if (this.visitedFragments.has(node.name.value)) {
-          var _this$visitedFragment;
-          return (_this$visitedFragment = this.visitedFragments.get(node.name.value)) !== null && _this$visitedFragment !== undefined ? _this$visitedFragment : 0;
-        } else {
-          this.visitedFragments.set(node.name.value, -1);
-        }
-        const fragment = this.context.getFragment(node.name.value);
-        if (fragment) {
-          const additionalAliases = this.countAliases(fragment);
-          if (this.visitedFragments.get(node.name.value) === -1) {
-            this.visitedFragments.set(node.name.value, additionalAliases);
-          }
-          aliases += additionalAliases;
-        }
-      }
-      return aliases;
-    }
-  }
-  var maxAliasesRule = (options) => (context) => new MaxAliasesVisitor(context, options);
-  var maxAliasesPlugin = (options) => {
-    return {
-      onValidate({
-        addValidationRule
-      }) {
-        addValidationRule(maxAliasesRule(options));
-      }
-    };
-  };
-  exports.maxAliasesPlugin = maxAliasesPlugin;
-  exports.maxAliasesRule = maxAliasesRule;
-});
-
-// node_modules/@escape.tech/graphql-armor-max-aliases/dist/graphql-armor-max-aliases.cjs.js
-var require_graphql_armor_max_aliases_cjs = __commonJS(function(exports, module) {
-  if (true) {
-    module.exports = require_graphql_armor_max_aliases_cjs_prod();
-  }
-});
-
-// node_modules/@escape.tech/graphql-armor-max-depth/dist/graphql-armor-max-depth.cjs.prod.js
-var require_graphql_armor_max_depth_cjs_prod = __commonJS(function(exports) {
-  Object.defineProperty(exports, "__esModule", { value: true });
-  var graphql = __require("graphql");
-  function _toPrimitive(input, hint) {
-    if (typeof input !== "object" || input === null)
-      return input;
-    var prim = input[Symbol.toPrimitive];
-    if (prim !== undefined) {
-      var res = prim.call(input, hint || "default");
-      if (typeof res !== "object")
-        return res;
-      throw new TypeError("@@toPrimitive must return a primitive value.");
-    }
-    return (hint === "string" ? String : Number)(input);
-  }
-  function _toPropertyKey(arg) {
-    var key = _toPrimitive(arg, "string");
-    return typeof key === "symbol" ? key : String(key);
-  }
-  function _defineProperty(obj, key, value) {
-    key = _toPropertyKey(key);
-    if (key in obj) {
-      Object.defineProperty(obj, key, {
-        value,
-        enumerable: true,
-        configurable: true,
-        writable: true
-      });
-    } else {
-      obj[key] = value;
-    }
-    return obj;
-  }
-  var maxDepthDefaultOptions = {
-    n: 6,
-    ignoreIntrospection: true,
-    flattenFragments: false,
-    exposeLimits: true,
-    errorMessage: "Query validation error.",
-    onAccept: [],
-    onReject: [],
-    propagateOnRejection: true
-  };
-
-  class MaxDepthVisitor {
-    constructor(context, options) {
-      _defineProperty(this, "OperationDefinition", undefined);
-      _defineProperty(this, "context", undefined);
-      _defineProperty(this, "config", undefined);
-      _defineProperty(this, "visitedFragments", undefined);
-      this.context = context;
-      this.config = Object.assign({}, maxDepthDefaultOptions, ...Object.entries(options !== null && options !== undefined ? options : {}).map(([k, v]) => v === undefined ? {} : {
-        [k]: v
-      }));
-      this.visitedFragments = new Map;
-      this.OperationDefinition = {
-        enter: this.onOperationDefinitionEnter
-      };
-    }
-    onOperationDefinitionEnter(operation) {
-      const depth = this.countDepth(operation);
-      if (depth > this.config.n) {
-        const message = this.config.exposeLimits ? `Query depth limit of ${this.config.n} exceeded, found ${depth}.` : this.config.errorMessage;
-        const err = new graphql.GraphQLError(`Syntax Error: ${message}`);
-        for (const handler of this.config.onReject) {
-          handler(this.context, err);
-        }
-        if (this.config.propagateOnRejection) {
-          throw err;
-        }
-      } else {
-        for (const handler of this.config.onAccept) {
-          handler(this.context, {
-            n: depth
-          });
-        }
-      }
-    }
-    countDepth(node, parentDepth = 0) {
-      if (this.config.ignoreIntrospection && "name" in node && node.name?.value === "__schema" && node.kind === graphql.Kind.FIELD) {
-        return 0;
-      }
-      let depth = parentDepth;
-      if ("selectionSet" in node && node.selectionSet) {
-        for (const child of node.selectionSet.selections) {
-          if (this.config.flattenFragments && (child.kind === graphql.Kind.INLINE_FRAGMENT || child.kind === graphql.Kind.FRAGMENT_SPREAD)) {
-            depth = Math.max(depth, this.countDepth(child, parentDepth));
-          } else {
-            depth = Math.max(depth, this.countDepth(child, parentDepth + 1));
-          }
-        }
-      } else if (node.kind == graphql.Kind.FRAGMENT_SPREAD) {
-        if (!this.config.flattenFragments) {
-          parentDepth += 1;
-        }
-        if (this.visitedFragments.has(node.name.value)) {
-          var _this$visitedFragment;
-          return parentDepth + ((_this$visitedFragment = this.visitedFragments.get(node.name.value)) !== null && _this$visitedFragment !== undefined ? _this$visitedFragment : 0);
-        } else {
-          this.visitedFragments.set(node.name.value, -1);
-        }
-        const fragment = this.context.getFragment(node.name.value);
-        if (fragment) {
-          let fragmentDepth = this.countDepth(fragment, 0);
-          depth = Math.max(depth, parentDepth + fragmentDepth);
-          if (this.visitedFragments.get(node.name.value) === -1) {
-            this.visitedFragments.set(node.name.value, fragmentDepth);
-          }
-        }
-      }
-      return depth;
-    }
-  }
-  var maxDepthRule = (options) => (context) => new MaxDepthVisitor(context, options);
-  var maxDepthPlugin = (options) => {
-    return {
-      onValidate({
-        addValidationRule
-      }) {
-        addValidationRule(maxDepthRule(options));
-      }
-    };
-  };
-  exports.maxDepthPlugin = maxDepthPlugin;
-  exports.maxDepthRule = maxDepthRule;
-});
-
-// node_modules/@escape.tech/graphql-armor-max-depth/dist/graphql-armor-max-depth.cjs.js
-var require_graphql_armor_max_depth_cjs = __commonJS(function(exports, module) {
-  if (true) {
-    module.exports = require_graphql_armor_max_depth_cjs_prod();
-  }
-});
-
-// node_modules/@escape.tech/graphql-armor-max-directives/dist/graphql-armor-max-directives.cjs.prod.js
-var require_graphql_armor_max_directives_cjs_prod = __commonJS(function(exports) {
-  Object.defineProperty(exports, "__esModule", { value: true });
-  var graphql = __require("graphql");
-  function _toPrimitive(input, hint) {
-    if (typeof input !== "object" || input === null)
-      return input;
-    var prim = input[Symbol.toPrimitive];
-    if (prim !== undefined) {
-      var res = prim.call(input, hint || "default");
-      if (typeof res !== "object")
-        return res;
-      throw new TypeError("@@toPrimitive must return a primitive value.");
-    }
-    return (hint === "string" ? String : Number)(input);
-  }
-  function _toPropertyKey(arg) {
-    var key = _toPrimitive(arg, "string");
-    return typeof key === "symbol" ? key : String(key);
-  }
-  function _defineProperty(obj, key, value) {
-    key = _toPropertyKey(key);
-    if (key in obj) {
-      Object.defineProperty(obj, key, {
-        value,
-        enumerable: true,
-        configurable: true,
-        writable: true
-      });
-    } else {
-      obj[key] = value;
-    }
-    return obj;
-  }
-  var maxDirectivesDefaultOptions = {
-    n: 50,
-    exposeLimits: true,
-    errorMessage: "Query validation error.",
-    onAccept: [],
-    onReject: [],
-    propagateOnRejection: true
-  };
-
-  class MaxDirectivesVisitor {
-    constructor(context, options) {
-      _defineProperty(this, "OperationDefinition", undefined);
-      _defineProperty(this, "context", undefined);
-      _defineProperty(this, "config", undefined);
-      _defineProperty(this, "visitedFragments", undefined);
-      this.context = context;
-      this.config = Object.assign({}, maxDirectivesDefaultOptions, ...Object.entries(options !== null && options !== undefined ? options : {}).map(([k, v]) => v === undefined ? {} : {
-        [k]: v
-      }));
-      this.visitedFragments = new Map;
-      this.OperationDefinition = {
-        enter: this.onOperationDefinitionEnter.bind(this)
-      };
-    }
-    onOperationDefinitionEnter(operation) {
-      const directives = this.countDirectives(operation);
-      if (directives > this.config.n) {
-        const message = this.config.exposeLimits ? `Directives limit of ${this.config.n} exceeded, found ${directives}.` : this.config.errorMessage;
-        const err = new graphql.GraphQLError(`Syntax Error: ${message}`);
-        for (const handler of this.config.onReject) {
-          handler(this.context, err);
-        }
-        if (this.config.propagateOnRejection) {
-          throw err;
-        }
-      } else {
-        for (const handler of this.config.onAccept) {
-          handler(this.context, {
-            n: directives
-          });
-        }
-      }
-    }
-    countDirectives(node) {
-      let directives = 0;
-      if (node.directives) {
-        directives += node.directives.length;
-      }
-      if ("selectionSet" in node && node.selectionSet) {
-        for (const child of node.selectionSet.selections) {
-          directives += this.countDirectives(child);
-        }
-      } else if (node.kind === graphql.Kind.FRAGMENT_SPREAD) {
-        if (this.visitedFragments.has(node.name.value)) {
-          var _this$visitedFragment;
-          return (_this$visitedFragment = this.visitedFragments.get(node.name.value)) !== null && _this$visitedFragment !== undefined ? _this$visitedFragment : 0;
-        } else {
-          this.visitedFragments.set(node.name.value, -1);
-        }
-        const fragment = this.context.getFragment(node.name.value);
-        if (fragment) {
-          const additionalDirectives = this.countDirectives(fragment);
-          if (this.visitedFragments.get(node.name.value) === -1) {
-            this.visitedFragments.set(node.name.value, additionalDirectives);
-          }
-          directives += additionalDirectives;
-        }
-      }
-      return directives;
-    }
-  }
-  var maxDirectivesRule = (options) => (context) => new MaxDirectivesVisitor(context, options);
-  var maxDirectivesPlugin = (options) => {
-    return {
-      onValidate({
-        addValidationRule
-      }) {
-        addValidationRule(maxDirectivesRule(options));
-      }
-    };
-  };
-  exports.maxDirectivesDefaultOptions = maxDirectivesDefaultOptions;
-  exports.maxDirectivesPlugin = maxDirectivesPlugin;
-  exports.maxDirectivesRule = maxDirectivesRule;
-});
-
-// node_modules/@escape.tech/graphql-armor-max-directives/dist/graphql-armor-max-directives.cjs.js
-var require_graphql_armor_max_directives_cjs = __commonJS(function(exports, module) {
-  if (true) {
-    module.exports = require_graphql_armor_max_directives_cjs_prod();
-  }
-});
-
-// node_modules/@escape.tech/graphql-armor-max-tokens/dist/graphql-armor-max-tokens.cjs.prod.js
-var require_graphql_armor_max_tokens_cjs_prod = __commonJS(function(exports) {
-  Object.defineProperty(exports, "__esModule", { value: true });
-  var graphql = __require("graphql");
-  var parser = __require("graphql/language/parser");
-  function _toPrimitive(input, hint) {
-    if (typeof input !== "object" || input === null)
-      return input;
-    var prim = input[Symbol.toPrimitive];
-    if (prim !== undefined) {
-      var res = prim.call(input, hint || "default");
-      if (typeof res !== "object")
-        return res;
-      throw new TypeError("@@toPrimitive must return a primitive value.");
-    }
-    return (hint === "string" ? String : Number)(input);
-  }
-  function _toPropertyKey(arg) {
-    var key = _toPrimitive(arg, "string");
-    return typeof key === "symbol" ? key : String(key);
-  }
-  function _defineProperty(obj, key, value) {
-    key = _toPropertyKey(key);
-    if (key in obj) {
-      Object.defineProperty(obj, key, {
-        value,
-        enumerable: true,
-        configurable: true,
-        writable: true
-      });
-    } else {
-      obj[key] = value;
-    }
-    return obj;
-  }
-  var maxTokenDefaultOptions = {
-    n: 1000,
-    exposeLimits: true,
-    errorMessage: "Query validation error.",
-    onAccept: [],
-    onReject: [],
-    propagateOnRejection: true
-  };
-
-  class MaxTokensParserWLexer extends parser.Parser {
-    get tokenCount() {
-      return this._tokenCount;
-    }
-    constructor(source, options) {
-      super(source, options);
-      _defineProperty(this, "_tokenCount", 0);
-      _defineProperty(this, "config", undefined);
-      this.config = Object.assign({}, maxTokenDefaultOptions, ...Object.entries(options !== null && options !== undefined ? options : {}).map(([k, v]) => v === undefined ? {} : {
-        [k]: v
-      }));
-      const lexer = this._lexer;
-      this._lexer = new Proxy(lexer, {
-        get: (target, prop, receiver) => {
-          if (prop === "advance") {
-            return () => {
-              const token = target.advance();
-              if (token.kind !== graphql.TokenKind.EOF) {
-                this._tokenCount++;
-              }
-              if (this._tokenCount > this.config.n) {
-                const message = this.config.exposeLimits ? `Token limit of ${this.config.n} exceeded.` : this.config.errorMessage;
-                const err = new graphql.GraphQLError(`Syntax Error: ${message}`);
-                for (const handler of this.config.onReject) {
-                  handler(null, err);
-                }
-                if (this.config.propagateOnRejection) {
-                  throw err;
-                }
-              }
-              for (const handler of this.config.onAccept) {
-                handler(null, {
-                  n: this._tokenCount
-                });
-              }
-              return token;
-            };
-          }
-          return Reflect.get(target, prop, receiver);
-        }
-      });
-    }
-  }
-  function maxTokensPlugin(config) {
-    function parseWithTokenLimit(source, options) {
-      const parser = new MaxTokensParserWLexer(source, Object.assign({}, options, config));
-      return parser.parseDocument();
-    }
-    return {
-      onParse({
-        setParseFn
-      }) {
-        setParseFn(parseWithTokenLimit);
-      }
-    };
-  }
-  exports.MaxTokensParserWLexer = MaxTokensParserWLexer;
-  exports.maxTokenDefaultOptions = maxTokenDefaultOptions;
-  exports.maxTokensPlugin = maxTokensPlugin;
-});
-
-// node_modules/@escape.tech/graphql-armor-max-tokens/dist/graphql-armor-max-tokens.cjs.js
-var require_graphql_armor_max_tokens_cjs = __commonJS(function(exports, module) {
-  if (true) {
-    module.exports = require_graphql_armor_max_tokens_cjs_prod();
-  }
-});
-
-// node_modules/@escape.tech/graphql-armor/dist/graphql-armor.cjs.prod.js
-var require_graphql_armor_cjs_prod = __commonJS(function(exports) {
-  Object.defineProperty(exports, "__esModule", { value: true });
-  var graphqlArmorBlockFieldSuggestions = require_graphql_armor_block_field_suggestions_cjs();
-  var graphqlArmorCostLimit = require_graphql_armor_cost_limit_cjs();
-  var graphql = __require("graphql");
-  var graphqlArmorMaxAliases = require_graphql_armor_max_aliases_cjs();
-  var graphqlArmorMaxDepth = require_graphql_armor_max_depth_cjs();
-  var graphqlArmorMaxDirectives = require_graphql_armor_max_directives_cjs();
-  var graphqlArmorMaxTokens = require_graphql_armor_max_tokens_cjs();
-  function _toPrimitive(input, hint) {
-    if (typeof input !== "object" || input === null)
-      return input;
-    var prim = input[Symbol.toPrimitive];
-    if (prim !== undefined) {
-      var res = prim.call(input, hint || "default");
-      if (typeof res !== "object")
-        return res;
-      throw new TypeError("@@toPrimitive must return a primitive value.");
-    }
-    return (hint === "string" ? String : Number)(input);
-  }
-  function _toPropertyKey(arg) {
-    var key = _toPrimitive(arg, "string");
-    return typeof key === "symbol" ? key : String(key);
-  }
-  function _defineProperty(obj, key, value) {
-    key = _toPropertyKey(key);
-    if (key in obj) {
-      Object.defineProperty(obj, key, {
-        value,
-        enumerable: true,
-        configurable: true,
-        writable: true
-      });
-    } else {
-      obj[key] = value;
-    }
-    return obj;
-  }
-
-  class ApolloProtection {
-    constructor(config) {
-      _defineProperty(this, "config", undefined);
-      _defineProperty(this, "enabledByDefault", true);
-      this.config = config;
-    }
-  }
-  var plugin$1 = ({
-    mask
-  }) => {
-    const _mask = mask !== null && mask !== undefined ? mask : graphqlArmorBlockFieldSuggestions.blockFieldSuggestionsDefaultOptions.mask;
-    return {
-      async requestDidStart() {
-        return {
-          async didEncounterErrors({
-            errors
-          }) {
-            for (const error of errors) {
-              error.message = error.message.replace(/Did you mean ".+"/g, _mask);
-            }
-          }
-        };
-      }
-    };
-  };
-
-  class ApolloBlockFieldSuggestionProtection extends ApolloProtection {
-    get isEnabled() {
-      var _this$config$blockFie;
-      if (!this.config.blockFieldSuggestion) {
-        return this.enabledByDefault;
-      }
-      return (_this$config$blockFie = this.config.blockFieldSuggestion.enabled) !== null && _this$config$blockFie !== undefined ? _this$config$blockFie : this.enabledByDefault;
-    }
-    protect() {
-      var _this$config$blockFie2;
-      return {
-        plugins: [plugin$1((_this$config$blockFie2 = this.config.blockFieldSuggestion) !== null && _this$config$blockFie2 !== undefined ? _this$config$blockFie2 : graphqlArmorBlockFieldSuggestions.blockFieldSuggestionsDefaultOptions)]
-      };
-    }
-  }
-  var reportToContext = (ctx, error) => {
-    if (ctx) {
-      ctx.reportError(new graphql.GraphQLError(error.message, {
-        extensions: {
-          code: "BAD_USER_INPUT"
-        }
-      }));
-    }
-  };
-  var inferApolloPropagator = (config) => {
-    if (config === undefined) {
-      config = {};
-    }
-    if (config.onReject === undefined) {
-      config.onReject = [];
-    }
-    if (config.propagateOnRejection === true || config.propagateOnRejection === undefined) {
-      config.propagateOnRejection = false;
-      config.onReject.push(reportToContext);
-    }
-    return config;
-  };
-
-  class ApolloCostLimitProtection extends ApolloProtection {
-    get isEnabled() {
-      var _this$config$costLimi;
-      if (!this.config.costLimit) {
-        return this.enabledByDefault;
-      }
-      return (_this$config$costLimi = this.config.costLimit.enabled) !== null && _this$config$costLimi !== undefined ? _this$config$costLimi : this.enabledByDefault;
-    }
-    protect() {
-      this.config.costLimit = inferApolloPropagator(this.config.costLimit);
-      return {
-        validationRules: [graphqlArmorCostLimit.costLimitRule(this.config.costLimit)]
-      };
-    }
-  }
-
-  class ApolloMaxAliasesProtection extends ApolloProtection {
-    get isEnabled() {
-      var _this$config$maxAlias;
-      if (!this.config.maxAliases) {
-        return this.enabledByDefault;
-      }
-      return (_this$config$maxAlias = this.config.maxAliases.enabled) !== null && _this$config$maxAlias !== undefined ? _this$config$maxAlias : this.enabledByDefault;
-    }
-    protect() {
-      this.config.maxAliases = inferApolloPropagator(this.config.maxAliases);
-      return {
-        validationRules: [graphqlArmorMaxAliases.maxAliasesRule(this.config.maxAliases)]
-      };
-    }
-  }
-
-  class ApolloMaxDepthProtection extends ApolloProtection {
-    get isEnabled() {
-      var _this$config$maxDepth;
-      if (!this.config.maxDepth) {
-        return this.enabledByDefault;
-      }
-      return (_this$config$maxDepth = this.config.maxDepth.enabled) !== null && _this$config$maxDepth !== undefined ? _this$config$maxDepth : this.enabledByDefault;
-    }
-    protect() {
-      this.config.maxDepth = inferApolloPropagator(this.config.maxDepth);
-      return {
-        validationRules: [graphqlArmorMaxDepth.maxDepthRule(this.config.maxDepth)]
-      };
-    }
-  }
-
-  class ApolloMaxDirectivesProtection extends ApolloProtection {
-    get isEnabled() {
-      var _this$config$maxDirec;
-      if (!this.config.maxDirectives) {
-        return this.enabledByDefault;
-      }
-      return (_this$config$maxDirec = this.config.maxDirectives.enabled) !== null && _this$config$maxDirec !== undefined ? _this$config$maxDirec : this.enabledByDefault;
-    }
-    protect() {
-      this.config.maxDirectives = inferApolloPropagator(this.config.maxDirectives);
-      return {
-        validationRules: [graphqlArmorMaxDirectives.maxDirectivesRule(this.config.maxDirectives)]
-      };
-    }
-  }
-  var plugin = (options) => {
-    return {
-      async unexpectedErrorProcessingRequest(err) {
-        throw new graphql.GraphQLError(err.error, {
-          extensions: {
-            code: "GRAPHQL_VALIDATION_FAILED"
-          }
-        });
-      },
-      async requestDidStart() {
-        return {
-          async parsingDidStart(requestContext) {
-            const source = requestContext.source;
-            if (source !== undefined) {
-              const parser = new graphqlArmorMaxTokens.MaxTokensParserWLexer(source, options);
-              parser.parseDocument();
-            }
-          }
-        };
-      }
-    };
-  };
-
-  class ApolloMaxTokensProtection extends ApolloProtection {
-    get isEnabled() {
-      var _this$config$maxToken;
-      if (!this.config.maxTokens) {
-        return this.enabledByDefault;
-      }
-      return (_this$config$maxToken = this.config.maxTokens.enabled) !== null && _this$config$maxToken !== undefined ? _this$config$maxToken : this.enabledByDefault;
-    }
-    protect() {
-      var _this$config$maxToken2;
-      return {
-        plugins: [plugin((_this$config$maxToken2 = this.config.maxTokens) !== null && _this$config$maxToken2 !== undefined ? _this$config$maxToken2 : graphqlArmorMaxTokens.maxTokenDefaultOptions)]
-      };
-    }
-  }
-
-  class ApolloArmor {
-    constructor(config = {}) {
-      _defineProperty(this, "protections", undefined);
-      this.protections = [new ApolloBlockFieldSuggestionProtection(config), new ApolloMaxTokensProtection(config), new ApolloCostLimitProtection(config), new ApolloMaxAliasesProtection(config), new ApolloMaxDirectivesProtection(config), new ApolloMaxDepthProtection(config)];
-    }
-    protect() {
-      let plugins = [];
-      let validationRules = [];
-      for (const protection of this.protections) {
-        if (protection.isEnabled) {
-          const {
-            plugins: newPlugins,
-            validationRules: newValidationRules
-          } = protection.protect();
-          plugins = [...plugins, ...newPlugins || []];
-          validationRules = [...validationRules, ...newValidationRules || []];
-        }
-      }
-      return {
-        plugins,
-        validationRules,
-        allowBatchedHttpRequests: false,
-        includeStacktraceInErrorResponses: false
-      };
-    }
-  }
-
-  class EnvelopProtection {
-    constructor(config) {
-      _defineProperty(this, "config", undefined);
-      _defineProperty(this, "enabledByDefault", true);
-      this.config = config;
-    }
-  }
-
-  class EnvelopBlockFieldSuggestionProtection extends EnvelopProtection {
-    get isEnabled() {
-      var _this$config$blockFie;
-      if (!this.config.blockFieldSuggestion) {
-        return this.enabledByDefault;
-      }
-      return (_this$config$blockFie = this.config.blockFieldSuggestion.enabled) !== null && _this$config$blockFie !== undefined ? _this$config$blockFie : this.enabledByDefault;
-    }
-    protect() {
-      return {
-        plugins: [graphqlArmorBlockFieldSuggestions.blockFieldSuggestionsPlugin(this.config.blockFieldSuggestion)]
-      };
-    }
-  }
-
-  class EnvelopCostLimitProtection extends EnvelopProtection {
-    get isEnabled() {
-      var _this$config$costLimi;
-      if (!this.config.costLimit) {
-        return this.enabledByDefault;
-      }
-      return (_this$config$costLimi = this.config.costLimit.enabled) !== null && _this$config$costLimi !== undefined ? _this$config$costLimi : this.enabledByDefault;
-    }
-    protect() {
-      return {
-        plugins: [graphqlArmorCostLimit.costLimitPlugin(this.config.costLimit)]
-      };
-    }
-  }
-
-  class EnvelopMaxAliasesProtection extends EnvelopProtection {
-    get isEnabled() {
-      var _this$config$maxAlias;
-      if (!this.config.maxAliases) {
-        return this.enabledByDefault;
-      }
-      return (_this$config$maxAlias = this.config.maxAliases.enabled) !== null && _this$config$maxAlias !== undefined ? _this$config$maxAlias : this.enabledByDefault;
-    }
-    protect() {
-      return {
-        plugins: [graphqlArmorMaxAliases.maxAliasesPlugin(this.config.maxAliases)]
-      };
-    }
-  }
-
-  class EnvelopMaxDepthProtection extends EnvelopProtection {
-    get isEnabled() {
-      var _this$config$maxDepth;
-      if (!this.config.maxDepth) {
-        return this.enabledByDefault;
-      }
-      return (_this$config$maxDepth = this.config.maxDepth.enabled) !== null && _this$config$maxDepth !== undefined ? _this$config$maxDepth : this.enabledByDefault;
-    }
-    protect() {
-      return {
-        plugins: [graphqlArmorMaxDepth.maxDepthPlugin(this.config.maxDepth)]
-      };
-    }
-  }
-
-  class EnvelopMaxDirectivesProtection extends EnvelopProtection {
-    get isEnabled() {
-      var _this$config$maxDirec;
-      if (!this.config.maxDirectives) {
-        return this.enabledByDefault;
-      }
-      return (_this$config$maxDirec = this.config.maxDirectives.enabled) !== null && _this$config$maxDirec !== undefined ? _this$config$maxDirec : this.enabledByDefault;
-    }
-    protect() {
-      return {
-        plugins: [graphqlArmorMaxDirectives.maxDirectivesPlugin(this.config.maxDirectives)]
-      };
-    }
-  }
-
-  class EnvelopMaxTokensProtection extends EnvelopProtection {
-    get isEnabled() {
-      var _this$config$maxToken;
-      if (!this.config.maxTokens) {
-        return this.enabledByDefault;
-      }
-      return (_this$config$maxToken = this.config.maxTokens.enabled) !== null && _this$config$maxToken !== undefined ? _this$config$maxToken : this.enabledByDefault;
-    }
-    protect() {
-      return {
-        plugins: [graphqlArmorMaxTokens.maxTokensPlugin(this.config.maxTokens)]
-      };
-    }
-  }
-  var EnvelopArmorPlugin = (config) => {
-    const armor = new EnvelopArmor(config);
-    const enhancements = armor.protect();
-    return {
-      onPluginInit({
-        addPlugin
-      }) {
-        for (const plugin of enhancements.plugins) {
-          addPlugin(plugin);
-        }
-      }
-    };
-  };
-
-  class EnvelopArmor {
-    constructor(config = {}) {
-      _defineProperty(this, "protections", undefined);
-      this.protections = [new EnvelopBlockFieldSuggestionProtection(config), new EnvelopMaxTokensProtection(config), new EnvelopMaxDirectivesProtection(config), new EnvelopMaxAliasesProtection(config), new EnvelopCostLimitProtection(config), new EnvelopMaxDepthProtection(config)];
-    }
-    protect() {
-      const plugins = [];
-      for (const protection of this.protections) {
-        if (protection.isEnabled) {
-          const enhancements = protection.protect();
-          plugins.push(...enhancements.plugins);
-        }
-      }
-      return {
-        plugins
-      };
-    }
-  }
-  exports.ApolloArmor = ApolloArmor;
-  exports.EnvelopArmor = EnvelopArmor;
-  exports.EnvelopArmorPlugin = EnvelopArmorPlugin;
-});
-
-// node_modules/@escape.tech/graphql-armor/dist/graphql-armor.cjs.js
-var require_graphql_armor_cjs = __commonJS(function(exports, module) {
-  if (true) {
-    module.exports = require_graphql_armor_cjs_prod();
-  }
-});
-
 // node_modules/jose/dist/webapi/lib/buffer_utils.js
 var encoder = new TextEncoder;
 var decoder = new TextDecoder;
@@ -4511,8 +3399,785 @@ var createAccessTokenVerifier = (config) => {
   };
   return { verify, getCachedClaims, queryClient };
 };
+// node_modules/@escape.tech/graphql-armor-block-field-suggestions/dist/graphql-armor-block-field-suggestions.esm.js
+import { GraphQLError } from "graphql";
+var blockFieldSuggestionsDefaultOptions = {
+  mask: "[Suggestion hidden]"
+};
+var formatter = (error, mask) => {
+  if (error instanceof GraphQLError) {
+    error.message = error.message.replace(/Did you mean ".+"\?/g, mask).trim();
+  }
+  return error;
+};
+var blockFieldSuggestionsPlugin = (options) => {
+  var _options$mask;
+  const mask = (_options$mask = options?.mask) !== null && _options$mask !== undefined ? _options$mask : blockFieldSuggestionsDefaultOptions.mask;
+  return {
+    onValidate: () => {
+      return function onValidateEnd({
+        valid,
+        result,
+        setResult
+      }) {
+        if (!valid) {
+          setResult(result.map((error) => formatter(error, mask)));
+        }
+      };
+    }
+  };
+};
+
+// node_modules/@escape.tech/graphql-armor-cost-limit/dist/graphql-armor-cost-limit.esm.js
+import { GraphQLError as GraphQLError2, Kind } from "graphql";
+function _toPrimitive(input, hint) {
+  if (typeof input !== "object" || input === null)
+    return input;
+  var prim = input[Symbol.toPrimitive];
+  if (prim !== undefined) {
+    var res = prim.call(input, hint || "default");
+    if (typeof res !== "object")
+      return res;
+    throw new TypeError("@@toPrimitive must return a primitive value.");
+  }
+  return (hint === "string" ? String : Number)(input);
+}
+function _toPropertyKey(arg) {
+  var key = _toPrimitive(arg, "string");
+  return typeof key === "symbol" ? key : String(key);
+}
+function _defineProperty(obj, key, value) {
+  key = _toPropertyKey(key);
+  if (key in obj) {
+    Object.defineProperty(obj, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  } else {
+    obj[key] = value;
+  }
+  return obj;
+}
+var costLimitDefaultOptions = {
+  maxCost: 5000,
+  objectCost: 2,
+  scalarCost: 1,
+  depthCostFactor: 1.5,
+  flattenFragments: false,
+  fragmentRecursionCost: 1000,
+  ignoreIntrospection: true,
+  exposeLimits: true,
+  errorMessage: "Query validation error.",
+  onAccept: [],
+  onReject: [],
+  propagateOnRejection: true
+};
+
+class CostLimitVisitor {
+  constructor(context, options) {
+    _defineProperty(this, "OperationDefinition", undefined);
+    _defineProperty(this, "context", undefined);
+    _defineProperty(this, "config", undefined);
+    _defineProperty(this, "visitedFragments", undefined);
+    this.context = context;
+    this.config = Object.assign({}, costLimitDefaultOptions, ...Object.entries(options !== null && options !== undefined ? options : {}).map(([k, v]) => v === undefined ? {} : {
+      [k]: v
+    }));
+    this.visitedFragments = new Map;
+    this.OperationDefinition = {
+      enter: this.onOperationDefinitionEnter.bind(this)
+    };
+  }
+  onOperationDefinitionEnter(operation) {
+    const complexity = this.computeComplexity(operation);
+    if (complexity > this.config.maxCost) {
+      const message = this.config.exposeLimits ? `Query Cost limit of ${this.config.maxCost} exceeded, found ${complexity}.` : this.config.errorMessage;
+      const err = new GraphQLError2(`Syntax Error: ${message}`);
+      for (const handler of this.config.onReject) {
+        handler(this.context, err);
+      }
+      if (this.config.propagateOnRejection) {
+        throw err;
+      }
+    } else {
+      for (const handler of this.config.onAccept) {
+        handler(this.context, {
+          n: complexity
+        });
+      }
+    }
+  }
+  computeComplexity(node, depth = 0) {
+    if (this.config.ignoreIntrospection && "name" in node && node.name?.value === "__schema" && node.kind === Kind.FIELD) {
+      return 0;
+    }
+    if (node.kind === Kind.OPERATION_DEFINITION) {
+      return node.selectionSet.selections.reduce((v, child) => v + this.computeComplexity(child, depth + 1), 0);
+    }
+    let cost = this.config.scalarCost;
+    if ("selectionSet" in node && node.selectionSet) {
+      cost = this.config.objectCost;
+      let setMultiplier = 1;
+      if ("arguments" in node && node.arguments) {
+        for (const arg of node.arguments) {
+          if (arg.name.value === "first" || arg.name.value === "last") {
+            if (arg.value.kind === "IntValue") {
+              var _parseInt;
+              setMultiplier = Math.max((_parseInt = parseInt(arg.value.value, 10)) !== null && _parseInt !== undefined ? _parseInt : 1, setMultiplier);
+            }
+            break;
+          }
+        }
+      }
+      for (const child of node.selectionSet.selections) {
+        if (this.config.flattenFragments && (child.kind === Kind.INLINE_FRAGMENT || child.kind === Kind.FRAGMENT_SPREAD)) {
+          cost += this.computeComplexity(child, depth);
+        } else {
+          cost += this.config.depthCostFactor * this.computeComplexity(child, depth + 1);
+        }
+      }
+      cost *= setMultiplier;
+    } else if (node.kind === Kind.FRAGMENT_SPREAD) {
+      if (this.visitedFragments.has(node.name.value)) {
+        var _this$visitedFragment;
+        const visitCost = (_this$visitedFragment = this.visitedFragments.get(node.name.value)) !== null && _this$visitedFragment !== undefined ? _this$visitedFragment : 0;
+        return cost + this.config.depthCostFactor * visitCost;
+      } else {
+        this.visitedFragments.set(node.name.value, -1);
+      }
+      const fragment = this.context.getFragment(node.name.value);
+      if (fragment) {
+        let fragmentCost;
+        if (this.config.flattenFragments) {
+          fragmentCost = this.computeComplexity(fragment, depth);
+          cost += fragmentCost;
+        } else {
+          fragmentCost = this.computeComplexity(fragment, depth + 1);
+          cost += this.config.depthCostFactor * fragmentCost;
+        }
+        if (this.visitedFragments.get(node.name.value) === -1) {
+          this.visitedFragments.set(node.name.value, fragmentCost);
+        }
+      }
+    }
+    return cost;
+  }
+}
+var costLimitRule = (options) => (context) => new CostLimitVisitor(context, options);
+var costLimitPlugin = (options) => {
+  return {
+    onValidate({
+      addValidationRule
+    }) {
+      addValidationRule(costLimitRule(options));
+    }
+  };
+};
+
+// node_modules/@escape.tech/graphql-armor/dist/graphql-armor.esm.js
+import { GraphQLError as GraphQLError7 } from "graphql";
+
+// node_modules/@escape.tech/graphql-armor-max-aliases/dist/graphql-armor-max-aliases.esm.js
+import { GraphQLError as GraphQLError3, Kind as Kind2 } from "graphql";
+function _toPrimitive2(input, hint) {
+  if (typeof input !== "object" || input === null)
+    return input;
+  var prim = input[Symbol.toPrimitive];
+  if (prim !== undefined) {
+    var res = prim.call(input, hint || "default");
+    if (typeof res !== "object")
+      return res;
+    throw new TypeError("@@toPrimitive must return a primitive value.");
+  }
+  return (hint === "string" ? String : Number)(input);
+}
+function _toPropertyKey2(arg) {
+  var key = _toPrimitive2(arg, "string");
+  return typeof key === "symbol" ? key : String(key);
+}
+function _defineProperty2(obj, key, value) {
+  key = _toPropertyKey2(key);
+  if (key in obj) {
+    Object.defineProperty(obj, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  } else {
+    obj[key] = value;
+  }
+  return obj;
+}
+var maxAliasesDefaultOptions = {
+  n: 15,
+  allowList: ["__typename"],
+  exposeLimits: true,
+  errorMessage: "Query validation error.",
+  onAccept: [],
+  onReject: [],
+  propagateOnRejection: true
+};
+
+class MaxAliasesVisitor {
+  constructor(context, options) {
+    _defineProperty2(this, "OperationDefinition", undefined);
+    _defineProperty2(this, "context", undefined);
+    _defineProperty2(this, "config", undefined);
+    _defineProperty2(this, "visitedFragments", undefined);
+    this.context = context;
+    this.config = Object.assign({}, maxAliasesDefaultOptions, ...Object.entries(options !== null && options !== undefined ? options : {}).map(([k, v]) => v === undefined ? {} : {
+      [k]: v
+    }));
+    this.visitedFragments = new Map;
+    this.OperationDefinition = {
+      enter: this.onOperationDefinitionEnter.bind(this)
+    };
+  }
+  onOperationDefinitionEnter(operation) {
+    const aliases = this.countAliases(operation);
+    if (aliases > this.config.n) {
+      const message = this.config.exposeLimits ? `Aliases limit of ${this.config.n} exceeded, found ${aliases}.` : this.config.errorMessage;
+      const err = new GraphQLError3(`Syntax Error: ${message}`);
+      for (const handler of this.config.onReject) {
+        handler(this.context, err);
+      }
+      if (this.config.propagateOnRejection) {
+        throw err;
+      }
+    } else {
+      for (const handler of this.config.onAccept) {
+        handler(this.context, {
+          n: aliases
+        });
+      }
+    }
+  }
+  countAliases(node) {
+    let aliases = 0;
+    if ("alias" in node && node.alias && !this.config.allowList.includes(node.alias.value) && !this.config.allowList.includes(node.name.value)) {
+      ++aliases;
+    }
+    if ("selectionSet" in node && node.selectionSet) {
+      for (const child of node.selectionSet.selections) {
+        aliases += this.countAliases(child);
+      }
+    } else if (node.kind === Kind2.FRAGMENT_SPREAD) {
+      if (this.visitedFragments.has(node.name.value)) {
+        var _this$visitedFragment;
+        return (_this$visitedFragment = this.visitedFragments.get(node.name.value)) !== null && _this$visitedFragment !== undefined ? _this$visitedFragment : 0;
+      } else {
+        this.visitedFragments.set(node.name.value, -1);
+      }
+      const fragment = this.context.getFragment(node.name.value);
+      if (fragment) {
+        const additionalAliases = this.countAliases(fragment);
+        if (this.visitedFragments.get(node.name.value) === -1) {
+          this.visitedFragments.set(node.name.value, additionalAliases);
+        }
+        aliases += additionalAliases;
+      }
+    }
+    return aliases;
+  }
+}
+var maxAliasesRule = (options) => (context) => new MaxAliasesVisitor(context, options);
+var maxAliasesPlugin = (options) => {
+  return {
+    onValidate({
+      addValidationRule
+    }) {
+      addValidationRule(maxAliasesRule(options));
+    }
+  };
+};
+
+// node_modules/@escape.tech/graphql-armor-max-depth/dist/graphql-armor-max-depth.esm.js
+import { GraphQLError as GraphQLError4, Kind as Kind3 } from "graphql";
+function _toPrimitive3(input, hint) {
+  if (typeof input !== "object" || input === null)
+    return input;
+  var prim = input[Symbol.toPrimitive];
+  if (prim !== undefined) {
+    var res = prim.call(input, hint || "default");
+    if (typeof res !== "object")
+      return res;
+    throw new TypeError("@@toPrimitive must return a primitive value.");
+  }
+  return (hint === "string" ? String : Number)(input);
+}
+function _toPropertyKey3(arg) {
+  var key = _toPrimitive3(arg, "string");
+  return typeof key === "symbol" ? key : String(key);
+}
+function _defineProperty3(obj, key, value) {
+  key = _toPropertyKey3(key);
+  if (key in obj) {
+    Object.defineProperty(obj, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  } else {
+    obj[key] = value;
+  }
+  return obj;
+}
+var maxDepthDefaultOptions = {
+  n: 6,
+  ignoreIntrospection: true,
+  flattenFragments: false,
+  exposeLimits: true,
+  errorMessage: "Query validation error.",
+  onAccept: [],
+  onReject: [],
+  propagateOnRejection: true
+};
+
+class MaxDepthVisitor {
+  constructor(context, options) {
+    _defineProperty3(this, "OperationDefinition", undefined);
+    _defineProperty3(this, "context", undefined);
+    _defineProperty3(this, "config", undefined);
+    _defineProperty3(this, "visitedFragments", undefined);
+    this.context = context;
+    this.config = Object.assign({}, maxDepthDefaultOptions, ...Object.entries(options !== null && options !== undefined ? options : {}).map(([k, v]) => v === undefined ? {} : {
+      [k]: v
+    }));
+    this.visitedFragments = new Map;
+    this.OperationDefinition = {
+      enter: this.onOperationDefinitionEnter
+    };
+  }
+  onOperationDefinitionEnter(operation) {
+    const depth = this.countDepth(operation);
+    if (depth > this.config.n) {
+      const message = this.config.exposeLimits ? `Query depth limit of ${this.config.n} exceeded, found ${depth}.` : this.config.errorMessage;
+      const err = new GraphQLError4(`Syntax Error: ${message}`);
+      for (const handler of this.config.onReject) {
+        handler(this.context, err);
+      }
+      if (this.config.propagateOnRejection) {
+        throw err;
+      }
+    } else {
+      for (const handler of this.config.onAccept) {
+        handler(this.context, {
+          n: depth
+        });
+      }
+    }
+  }
+  countDepth(node, parentDepth = 0) {
+    if (this.config.ignoreIntrospection && "name" in node && node.name?.value === "__schema" && node.kind === Kind3.FIELD) {
+      return 0;
+    }
+    let depth = parentDepth;
+    if ("selectionSet" in node && node.selectionSet) {
+      for (const child of node.selectionSet.selections) {
+        if (this.config.flattenFragments && (child.kind === Kind3.INLINE_FRAGMENT || child.kind === Kind3.FRAGMENT_SPREAD)) {
+          depth = Math.max(depth, this.countDepth(child, parentDepth));
+        } else {
+          depth = Math.max(depth, this.countDepth(child, parentDepth + 1));
+        }
+      }
+    } else if (node.kind == Kind3.FRAGMENT_SPREAD) {
+      if (!this.config.flattenFragments) {
+        parentDepth += 1;
+      }
+      if (this.visitedFragments.has(node.name.value)) {
+        var _this$visitedFragment;
+        return parentDepth + ((_this$visitedFragment = this.visitedFragments.get(node.name.value)) !== null && _this$visitedFragment !== undefined ? _this$visitedFragment : 0);
+      } else {
+        this.visitedFragments.set(node.name.value, -1);
+      }
+      const fragment = this.context.getFragment(node.name.value);
+      if (fragment) {
+        let fragmentDepth = this.countDepth(fragment, 0);
+        depth = Math.max(depth, parentDepth + fragmentDepth);
+        if (this.visitedFragments.get(node.name.value) === -1) {
+          this.visitedFragments.set(node.name.value, fragmentDepth);
+        }
+      }
+    }
+    return depth;
+  }
+}
+var maxDepthRule = (options) => (context) => new MaxDepthVisitor(context, options);
+var maxDepthPlugin = (options) => {
+  return {
+    onValidate({
+      addValidationRule
+    }) {
+      addValidationRule(maxDepthRule(options));
+    }
+  };
+};
+
+// node_modules/@escape.tech/graphql-armor-max-directives/dist/graphql-armor-max-directives.esm.js
+import { GraphQLError as GraphQLError5, Kind as Kind4 } from "graphql";
+function _toPrimitive4(input, hint) {
+  if (typeof input !== "object" || input === null)
+    return input;
+  var prim = input[Symbol.toPrimitive];
+  if (prim !== undefined) {
+    var res = prim.call(input, hint || "default");
+    if (typeof res !== "object")
+      return res;
+    throw new TypeError("@@toPrimitive must return a primitive value.");
+  }
+  return (hint === "string" ? String : Number)(input);
+}
+function _toPropertyKey4(arg) {
+  var key = _toPrimitive4(arg, "string");
+  return typeof key === "symbol" ? key : String(key);
+}
+function _defineProperty4(obj, key, value) {
+  key = _toPropertyKey4(key);
+  if (key in obj) {
+    Object.defineProperty(obj, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  } else {
+    obj[key] = value;
+  }
+  return obj;
+}
+var maxDirectivesDefaultOptions = {
+  n: 50,
+  exposeLimits: true,
+  errorMessage: "Query validation error.",
+  onAccept: [],
+  onReject: [],
+  propagateOnRejection: true
+};
+
+class MaxDirectivesVisitor {
+  constructor(context, options) {
+    _defineProperty4(this, "OperationDefinition", undefined);
+    _defineProperty4(this, "context", undefined);
+    _defineProperty4(this, "config", undefined);
+    _defineProperty4(this, "visitedFragments", undefined);
+    this.context = context;
+    this.config = Object.assign({}, maxDirectivesDefaultOptions, ...Object.entries(options !== null && options !== undefined ? options : {}).map(([k, v]) => v === undefined ? {} : {
+      [k]: v
+    }));
+    this.visitedFragments = new Map;
+    this.OperationDefinition = {
+      enter: this.onOperationDefinitionEnter.bind(this)
+    };
+  }
+  onOperationDefinitionEnter(operation) {
+    const directives = this.countDirectives(operation);
+    if (directives > this.config.n) {
+      const message = this.config.exposeLimits ? `Directives limit of ${this.config.n} exceeded, found ${directives}.` : this.config.errorMessage;
+      const err = new GraphQLError5(`Syntax Error: ${message}`);
+      for (const handler of this.config.onReject) {
+        handler(this.context, err);
+      }
+      if (this.config.propagateOnRejection) {
+        throw err;
+      }
+    } else {
+      for (const handler of this.config.onAccept) {
+        handler(this.context, {
+          n: directives
+        });
+      }
+    }
+  }
+  countDirectives(node) {
+    let directives = 0;
+    if (node.directives) {
+      directives += node.directives.length;
+    }
+    if ("selectionSet" in node && node.selectionSet) {
+      for (const child of node.selectionSet.selections) {
+        directives += this.countDirectives(child);
+      }
+    } else if (node.kind === Kind4.FRAGMENT_SPREAD) {
+      if (this.visitedFragments.has(node.name.value)) {
+        var _this$visitedFragment;
+        return (_this$visitedFragment = this.visitedFragments.get(node.name.value)) !== null && _this$visitedFragment !== undefined ? _this$visitedFragment : 0;
+      } else {
+        this.visitedFragments.set(node.name.value, -1);
+      }
+      const fragment = this.context.getFragment(node.name.value);
+      if (fragment) {
+        const additionalDirectives = this.countDirectives(fragment);
+        if (this.visitedFragments.get(node.name.value) === -1) {
+          this.visitedFragments.set(node.name.value, additionalDirectives);
+        }
+        directives += additionalDirectives;
+      }
+    }
+    return directives;
+  }
+}
+var maxDirectivesRule = (options) => (context) => new MaxDirectivesVisitor(context, options);
+var maxDirectivesPlugin = (options) => {
+  return {
+    onValidate({
+      addValidationRule
+    }) {
+      addValidationRule(maxDirectivesRule(options));
+    }
+  };
+};
+
+// node_modules/@escape.tech/graphql-armor-max-tokens/dist/graphql-armor-max-tokens.esm.js
+import { TokenKind, GraphQLError as GraphQLError6 } from "graphql";
+import { Parser } from "graphql/language/parser";
+function _toPrimitive5(input, hint) {
+  if (typeof input !== "object" || input === null)
+    return input;
+  var prim = input[Symbol.toPrimitive];
+  if (prim !== undefined) {
+    var res = prim.call(input, hint || "default");
+    if (typeof res !== "object")
+      return res;
+    throw new TypeError("@@toPrimitive must return a primitive value.");
+  }
+  return (hint === "string" ? String : Number)(input);
+}
+function _toPropertyKey5(arg) {
+  var key = _toPrimitive5(arg, "string");
+  return typeof key === "symbol" ? key : String(key);
+}
+function _defineProperty5(obj, key, value) {
+  key = _toPropertyKey5(key);
+  if (key in obj) {
+    Object.defineProperty(obj, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  } else {
+    obj[key] = value;
+  }
+  return obj;
+}
+var maxTokenDefaultOptions = {
+  n: 1000,
+  exposeLimits: true,
+  errorMessage: "Query validation error.",
+  onAccept: [],
+  onReject: [],
+  propagateOnRejection: true
+};
+
+class MaxTokensParserWLexer extends Parser {
+  get tokenCount() {
+    return this._tokenCount;
+  }
+  constructor(source, options) {
+    super(source, options);
+    _defineProperty5(this, "_tokenCount", 0);
+    _defineProperty5(this, "config", undefined);
+    this.config = Object.assign({}, maxTokenDefaultOptions, ...Object.entries(options !== null && options !== undefined ? options : {}).map(([k, v]) => v === undefined ? {} : {
+      [k]: v
+    }));
+    const lexer = this._lexer;
+    this._lexer = new Proxy(lexer, {
+      get: (target, prop, receiver) => {
+        if (prop === "advance") {
+          return () => {
+            const token = target.advance();
+            if (token.kind !== TokenKind.EOF) {
+              this._tokenCount++;
+            }
+            if (this._tokenCount > this.config.n) {
+              const message = this.config.exposeLimits ? `Token limit of ${this.config.n} exceeded.` : this.config.errorMessage;
+              const err = new GraphQLError6(`Syntax Error: ${message}`);
+              for (const handler of this.config.onReject) {
+                handler(null, err);
+              }
+              if (this.config.propagateOnRejection) {
+                throw err;
+              }
+            }
+            for (const handler of this.config.onAccept) {
+              handler(null, {
+                n: this._tokenCount
+              });
+            }
+            return token;
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      }
+    });
+  }
+}
+function maxTokensPlugin(config) {
+  function parseWithTokenLimit(source, options) {
+    const parser = new MaxTokensParserWLexer(source, Object.assign({}, options, config));
+    return parser.parseDocument();
+  }
+  return {
+    onParse({
+      setParseFn
+    }) {
+      setParseFn(parseWithTokenLimit);
+    }
+  };
+}
+
+// node_modules/@escape.tech/graphql-armor/dist/graphql-armor.esm.js
+function _toPrimitive6(input, hint) {
+  if (typeof input !== "object" || input === null)
+    return input;
+  var prim = input[Symbol.toPrimitive];
+  if (prim !== undefined) {
+    var res = prim.call(input, hint || "default");
+    if (typeof res !== "object")
+      return res;
+    throw new TypeError("@@toPrimitive must return a primitive value.");
+  }
+  return (hint === "string" ? String : Number)(input);
+}
+function _toPropertyKey6(arg) {
+  var key = _toPrimitive6(arg, "string");
+  return typeof key === "symbol" ? key : String(key);
+}
+function _defineProperty6(obj, key, value) {
+  key = _toPropertyKey6(key);
+  if (key in obj) {
+    Object.defineProperty(obj, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  } else {
+    obj[key] = value;
+  }
+  return obj;
+}
+class EnvelopProtection {
+  constructor(config) {
+    _defineProperty6(this, "config", undefined);
+    _defineProperty6(this, "enabledByDefault", true);
+    this.config = config;
+  }
+}
+
+class EnvelopBlockFieldSuggestionProtection extends EnvelopProtection {
+  get isEnabled() {
+    var _this$config$blockFie;
+    if (!this.config.blockFieldSuggestion) {
+      return this.enabledByDefault;
+    }
+    return (_this$config$blockFie = this.config.blockFieldSuggestion.enabled) !== null && _this$config$blockFie !== undefined ? _this$config$blockFie : this.enabledByDefault;
+  }
+  protect() {
+    return {
+      plugins: [blockFieldSuggestionsPlugin(this.config.blockFieldSuggestion)]
+    };
+  }
+}
+
+class EnvelopCostLimitProtection extends EnvelopProtection {
+  get isEnabled() {
+    var _this$config$costLimi;
+    if (!this.config.costLimit) {
+      return this.enabledByDefault;
+    }
+    return (_this$config$costLimi = this.config.costLimit.enabled) !== null && _this$config$costLimi !== undefined ? _this$config$costLimi : this.enabledByDefault;
+  }
+  protect() {
+    return {
+      plugins: [costLimitPlugin(this.config.costLimit)]
+    };
+  }
+}
+
+class EnvelopMaxAliasesProtection extends EnvelopProtection {
+  get isEnabled() {
+    var _this$config$maxAlias;
+    if (!this.config.maxAliases) {
+      return this.enabledByDefault;
+    }
+    return (_this$config$maxAlias = this.config.maxAliases.enabled) !== null && _this$config$maxAlias !== undefined ? _this$config$maxAlias : this.enabledByDefault;
+  }
+  protect() {
+    return {
+      plugins: [maxAliasesPlugin(this.config.maxAliases)]
+    };
+  }
+}
+
+class EnvelopMaxDepthProtection extends EnvelopProtection {
+  get isEnabled() {
+    var _this$config$maxDepth;
+    if (!this.config.maxDepth) {
+      return this.enabledByDefault;
+    }
+    return (_this$config$maxDepth = this.config.maxDepth.enabled) !== null && _this$config$maxDepth !== undefined ? _this$config$maxDepth : this.enabledByDefault;
+  }
+  protect() {
+    return {
+      plugins: [maxDepthPlugin(this.config.maxDepth)]
+    };
+  }
+}
+
+class EnvelopMaxDirectivesProtection extends EnvelopProtection {
+  get isEnabled() {
+    var _this$config$maxDirec;
+    if (!this.config.maxDirectives) {
+      return this.enabledByDefault;
+    }
+    return (_this$config$maxDirec = this.config.maxDirectives.enabled) !== null && _this$config$maxDirec !== undefined ? _this$config$maxDirec : this.enabledByDefault;
+  }
+  protect() {
+    return {
+      plugins: [maxDirectivesPlugin(this.config.maxDirectives)]
+    };
+  }
+}
+
+class EnvelopMaxTokensProtection extends EnvelopProtection {
+  get isEnabled() {
+    var _this$config$maxToken;
+    if (!this.config.maxTokens) {
+      return this.enabledByDefault;
+    }
+    return (_this$config$maxToken = this.config.maxTokens.enabled) !== null && _this$config$maxToken !== undefined ? _this$config$maxToken : this.enabledByDefault;
+  }
+  protect() {
+    return {
+      plugins: [maxTokensPlugin(this.config.maxTokens)]
+    };
+  }
+}
+class EnvelopArmor {
+  constructor(config = {}) {
+    _defineProperty6(this, "protections", undefined);
+    this.protections = [new EnvelopBlockFieldSuggestionProtection(config), new EnvelopMaxTokensProtection(config), new EnvelopMaxDirectivesProtection(config), new EnvelopMaxAliasesProtection(config), new EnvelopCostLimitProtection(config), new EnvelopMaxDepthProtection(config)];
+  }
+  protect() {
+    const plugins = [];
+    for (const protection of this.protections) {
+      if (protection.isEnabled) {
+        const enhancements = protection.protect();
+        plugins.push(...enhancements.plugins);
+      }
+    }
+    return {
+      plugins
+    };
+  }
+}
+
 // src/graphql/armor.ts
-var import_graphql_armor = __toESM(require_graphql_armor_cjs(), 1);
 var DEFAULT_MAX_COST = 1000;
 var resolveMaxCost = (maxCost) => {
   if (Number.isFinite(maxCost) && maxCost > 0)
@@ -4521,7 +4186,7 @@ var resolveMaxCost = (maxCost) => {
   return DEFAULT_MAX_COST;
 };
 var createArmorPlugins = (config) => {
-  const armor = new import_graphql_armor.EnvelopArmor({
+  const armor = new EnvelopArmor({
     blockFieldSuggestion: {
       enabled: config.blockFieldSuggestions ?? false
     },
