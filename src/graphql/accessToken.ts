@@ -72,6 +72,12 @@ const ACCESS_TOKEN_ERROR = {
   subjectMismatch: "SUBJECT_MISMATCH",
 } as const;
 
+/**
+ * How long after a token was last verified its claims may be served while
+ * userinfo cannot answer (also bounded by the query client's `gcTime`)
+ */
+const OUTAGE_GRACE_MS = 5 * 60_000;
+
 /** Compare URLs and identifiers without a trailing slash */
 const normalize = (value: string): string => value.replace(/\/+$/, "");
 
@@ -178,17 +184,19 @@ const createAccessTokenVerifier = (
       );
     }
 
-    if (response.status === 401 || response.status === 403) {
+    // Only a 5xx or a 429 means userinfo could not answer; any other failure
+    // is a refusal, so the outage grace fails closed
+    if (response.status >= 500 || response.status === 429) {
       throw new AuthenticationError(
-        `Userinfo refused the token (${response.status})`,
-        ACCESS_TOKEN_ERROR.userinfoRejected,
+        `Userinfo request failed (${response.status})`,
+        ACCESS_TOKEN_ERROR.userinfoUnavailable,
       );
     }
 
     if (!response.ok) {
       throw new AuthenticationError(
-        `Userinfo request failed (${response.status})`,
-        ACCESS_TOKEN_ERROR.userinfoUnavailable,
+        `Userinfo refused the token (${response.status})`,
+        ACCESS_TOKEN_ERROR.userinfoRejected,
       );
     }
 
@@ -213,9 +221,11 @@ const createAccessTokenVerifier = (
   /**
    * Read userinfo through the cache. `fetchQuery` refetches once the claims
    * are stale, so a revoked token stops resolving within 30 seconds. When
-   * userinfo is briefly unavailable (5xx, network) the last good claims, if
-   * still held (at most a minute), are reused, so an identity provider blip
-   * does not sign everyone out; a refusal (401) is never papered over
+   * userinfo cannot answer (5xx, 429, network) the token's last verified
+   * claims are reused for up to `OUTAGE_GRACE_MS` while the cache still holds
+   * them, so an identity provider blip does not sign everyone out. A refusal
+   * (401/403) is never papered over: the token's cached claims are dropped, so
+   * a later outage cannot bring them back
    */
   const readClaims = async (token: string): Promise<UserInfoClaims> => {
     try {
@@ -224,14 +234,26 @@ const createAccessTokenVerifier = (
         queryFn: () => fetchClaims(token),
       });
     } catch (err) {
-      const lastGood = getCachedClaims(token);
-      if (
-        lastGood &&
+      const unavailable =
         err instanceof AuthenticationError &&
-        err.code === ACCESS_TOKEN_ERROR.userinfoUnavailable
-      ) {
-        return lastGood;
+        err.code === ACCESS_TOKEN_ERROR.userinfoUnavailable;
+
+      if (!unavailable) {
+        queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
+        throw err;
       }
+
+      const state = queryClient.getQueryState<UserInfoClaims>(queryKey(token));
+      if (
+        state?.data !== undefined &&
+        Date.now() - state.dataUpdatedAt <= OUTAGE_GRACE_MS
+      ) {
+        console.warn(
+          "[auth] Identity provider unavailable, serving the token's last verified claims",
+        );
+        return state.data;
+      }
+
       throw err;
     }
   };
