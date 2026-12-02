@@ -68,6 +68,13 @@ type CostOptions = {
 
 type Variables = Record<string, unknown>;
 
+/** Connection fields that return no rows of the list itself */
+const ROWLESS_CONNECTION_FIELDS = new Set([
+  "totalCount",
+  "pageInfo",
+  "__typename",
+]);
+
 /** A positive integer setting, or the fallback when unset or malformed */
 const positiveInt = (value: number | undefined, fallback: number) =>
   value !== undefined && Number.isInteger(value) && value > 0
@@ -333,7 +340,8 @@ const pageSizeOf = (
  * selection, `objectCost` (2) plus `depthCostFactor` (1.5) times each
  * selected field's cost, all times the number of rows it reads: a paginated
  * field reads `first`/`last` rows, taken from the variables when they are
- * variables, or the default page size when neither is given. Fragments are
+ * variables, or the default page size when neither is given (a connection
+ * selecting only `totalCount`/`pageInfo` reads no rows). Fragments are
  * priced like the same selection written inline. Unlike graphql-armor's cost
  * limit, which counts a `first` passed as a variable (or left out) as one row,
  * the list size is always priced
@@ -390,6 +398,32 @@ const computeQueryCost = (
     return cost;
   };
 
+  /**
+   * Whether a selection returns rows: a connection selecting only its
+   * `totalCount` or `pageInfo` reads none (Postgres counts them), so its
+   * cost is not multiplied by the page size
+   */
+  const readsRows = (
+    selectionSet: SelectionSetNode,
+    inFragments: Set<string>,
+  ): boolean =>
+    selectionSet.selections.some((selection) => {
+      if (selection.kind === Kind.FIELD)
+        return !ROWLESS_CONNECTION_FIELDS.has(selection.name.value);
+
+      if (selection.kind === Kind.INLINE_FRAGMENT)
+        return readsRows(selection.selectionSet, inFragments);
+
+      const name = selection.name.value;
+      const fragment = fragments.get(name);
+
+      return (
+        !!fragment &&
+        !inFragments.has(name) &&
+        readsRows(fragment.selectionSet, new Set(inFragments).add(name))
+      );
+    });
+
   const fieldCost = (
     field: FieldNode,
     parentType: GraphQLNamedType | undefined,
@@ -404,9 +438,14 @@ const computeQueryCost = (
 
     const definition = fieldDefinition(parentType, name);
     const childType = definition ? namedType(definition.type) : undefined;
-    const rows = isPaginated({ field, parentType, definition }, !!schema)
-      ? Math.max(pageSizeOf(field, variables, maxPageSize, defaultPageSize), 1)
-      : 1;
+    const rows =
+      isPaginated({ field, parentType, definition }, !!schema) &&
+      readsRows(field.selectionSet, inFragments)
+        ? Math.max(
+            pageSizeOf(field, variables, maxPageSize, defaultPageSize),
+            1,
+          )
+        : 1;
 
     return (
       (objectCost +

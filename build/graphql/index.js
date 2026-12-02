@@ -4181,6 +4181,11 @@ class EnvelopArmor {
 import { GraphQLError as GraphQLError8, Kind as Kind5, visit } from "graphql";
 var DEFAULT_MAX_PAGE_SIZE = 100;
 var DEFAULT_MAX_COST = 1000;
+var ROWLESS_CONNECTION_FIELDS = new Set([
+  "totalCount",
+  "pageInfo",
+  "__typename"
+]);
 var positiveInt = (value, fallback) => value !== undefined && Number.isInteger(value) && value > 0 ? value : fallback;
 var resolveMaxCost = (maxCost) => {
   if (Number.isFinite(maxCost) && maxCost > 0)
@@ -4308,6 +4313,15 @@ var computeQueryCost = (document, options = {}) => {
     }
     return cost;
   };
+  const readsRows = (selectionSet, inFragments) => selectionSet.selections.some((selection) => {
+    if (selection.kind === Kind5.FIELD)
+      return !ROWLESS_CONNECTION_FIELDS.has(selection.name.value);
+    if (selection.kind === Kind5.INLINE_FRAGMENT)
+      return readsRows(selection.selectionSet, inFragments);
+    const name = selection.name.value;
+    const fragment = fragments.get(name);
+    return !!fragment && !inFragments.has(name) && readsRows(fragment.selectionSet, new Set(inFragments).add(name));
+  });
   const fieldCost = (field, parentType, inFragments) => {
     const name = field.name.value;
     if (ignoreIntrospection && (name === "__schema" || name === "__type"))
@@ -4316,7 +4330,7 @@ var computeQueryCost = (document, options = {}) => {
       return scalarCost;
     const definition = fieldDefinition(parentType, name);
     const childType = definition ? namedType(definition.type) : undefined;
-    const rows = isPaginated({ field, parentType, definition }, !!schema) ? Math.max(pageSizeOf(field, variables, maxPageSize, defaultPageSize), 1) : 1;
+    const rows = isPaginated({ field, parentType, definition }, !!schema) && readsRows(field.selectionSet, inFragments) ? Math.max(pageSizeOf(field, variables, maxPageSize, defaultPageSize), 1) : 1;
     return (objectCost + depthCostFactor * selectionCost(field.selectionSet, childType, inFragments)) * rows;
   };
   return selectionCost(operation.selectionSet, rootType(schema, operation), new Set);
