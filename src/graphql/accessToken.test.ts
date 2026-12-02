@@ -332,6 +332,62 @@ describe("createAccessTokenVerifier", () => {
     expect(userinfo.calls).toHaveLength(2);
   });
 
+  it("never serves cached claims after a refusal, even in a later outage", async () => {
+    let state: "ok" | "revoked" | "down" = "ok";
+    const userinfo = fakeUserinfo(() =>
+      state === "ok"
+        ? ok()
+        : state === "revoked"
+          ? { status: 401 }
+          : "network-error",
+    );
+    const queryClient = createAuthQueryClient();
+    const verifier = createAccessTokenVerifier({
+      authBaseUrl: ISSUER,
+      jwks,
+      fetch: userinfo.fetchFn,
+      queryClient,
+    });
+
+    await verifier.verify("opaque-token");
+    state = "revoked";
+    await queryClient.invalidateQueries();
+    await expectCode(
+      verifier.verify("opaque-token"),
+      ACCESS_TOKEN_ERROR.userinfoRejected,
+    );
+    expect(verifier.getCachedClaims("opaque-token")).toBeUndefined();
+
+    state = "down";
+    await expectCode(
+      verifier.verify("opaque-token"),
+      ACCESS_TOKEN_ERROR.userinfoUnavailable,
+    );
+  });
+
+  it("treats a 429 as an outage and a 400 as a refusal", async () => {
+    let status = 200;
+    const queryClient = createAuthQueryClient();
+    const verifier = createAccessTokenVerifier({
+      authBaseUrl: ISSUER,
+      jwks,
+      fetch: fakeUserinfo(() => (status === 200 ? ok() : { status })).fetchFn,
+      queryClient,
+    });
+
+    await verifier.verify("opaque-token");
+    status = 429;
+    await queryClient.invalidateQueries();
+    const { claims } = await verifier.verify("opaque-token");
+    expect(claims.sub).toBe("user-1");
+
+    status = 400;
+    await expectCode(
+      verifier.verify("opaque-token"),
+      ACCESS_TOKEN_ERROR.userinfoRejected,
+    );
+  });
+
   it("reports an outage for a token it never resolved", async () => {
     const verifier = createAccessTokenVerifier({
       authBaseUrl: ISSUER,

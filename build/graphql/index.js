@@ -18697,6 +18697,7 @@ var ACCESS_TOKEN_ERROR = {
   userinfoUnavailable: "USERINFO_UNAVAILABLE",
   subjectMismatch: "SUBJECT_MISMATCH"
 };
+var OUTAGE_GRACE_MS = 5 * 60000;
 var normalize = (value) => value.replace(/\/+$/, "");
 var isJwtFormat = (token) => token.split(".").length === 3;
 var createAccessTokenVerifier = (config) => {
@@ -18747,11 +18748,11 @@ var createAccessTokenVerifier = (config) => {
     } catch {
       throw new AuthenticationError("Userinfo is unreachable", ACCESS_TOKEN_ERROR.userinfoUnavailable);
     }
-    if (response.status === 401 || response.status === 403) {
-      throw new AuthenticationError(`Userinfo refused the token (${response.status})`, ACCESS_TOKEN_ERROR.userinfoRejected);
+    if (response.status >= 500 || response.status === 429) {
+      throw new AuthenticationError(`Userinfo request failed (${response.status})`, ACCESS_TOKEN_ERROR.userinfoUnavailable);
     }
     if (!response.ok) {
-      throw new AuthenticationError(`Userinfo request failed (${response.status})`, ACCESS_TOKEN_ERROR.userinfoUnavailable);
+      throw new AuthenticationError(`Userinfo refused the token (${response.status})`, ACCESS_TOKEN_ERROR.userinfoRejected);
     }
     const claims = await response.json();
     if (typeof claims?.sub !== "string" || claims.sub.length === 0) {
@@ -18768,9 +18769,15 @@ var createAccessTokenVerifier = (config) => {
         queryFn: () => fetchClaims(token)
       });
     } catch (err) {
-      const lastGood = getCachedClaims(token);
-      if (lastGood && err instanceof AuthenticationError && err.code === ACCESS_TOKEN_ERROR.userinfoUnavailable) {
-        return lastGood;
+      const unavailable = err instanceof AuthenticationError && err.code === ACCESS_TOKEN_ERROR.userinfoUnavailable;
+      if (!unavailable) {
+        queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
+        throw err;
+      }
+      const state = queryClient.getQueryState(queryKey(token));
+      if (state?.data !== undefined && Date.now() - state.dataUpdatedAt <= OUTAGE_GRACE_MS) {
+        console.warn("[auth] Identity provider unavailable, serving the token's last verified claims");
+        return state.data;
       }
       throw err;
     }
