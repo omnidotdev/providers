@@ -53,8 +53,8 @@ const DEFAULT_TIMEOUT_MS = 2000;
  * a clean pass
  */
 const parseFlagged = (payload: unknown): boolean | undefined => {
-  const flagged = (payload as { result?: { flagged?: unknown } } | null)
-    ?.result?.flagged;
+  const flagged = (payload as { result?: { flagged?: unknown } } | null)?.result
+    ?.flagged;
   return typeof flagged === "boolean" ? flagged : undefined;
 };
 
