@@ -4,6 +4,7 @@ import { errors } from "jose";
 
 import { createGetAuth } from "./getAuth";
 import { OMNI_CLAIMS_NAMESPACE } from "./types";
+import { UserInfoError } from "./userInfoError";
 
 import type { AuthCache, CachedAuthData } from "./cache";
 import type { BetterAuthApi, SetCookieFn } from "./getAuth";
@@ -474,6 +475,8 @@ describe("createGetAuth concurrent refresh handling", () => {
     // session preserved, just without a fresh access token
     expect(result).not.toBeNull();
     expect(result?.accessToken).toBeUndefined();
+    // degraded, not ended: the browser checks once more before restoring it
+    expect(result?.authStatus).toBe("degraded");
     expect(result?.user.identityProviderId).toBe("idp-sub-123");
     // never tears the session down on a single transient failure
     const signOut = (
@@ -653,5 +656,117 @@ describe("createGetAuth error logging", () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+});
+
+describe("createGetAuth ended sign-ins", () => {
+  const SLIM = [{ id: "org-1" }];
+
+  /** A config whose userinfo answers with the given error */
+  const withUserInfoError = (error: Error) => {
+    const cfg = makeConfig({
+      session: makeSession({ identityProviderId: "idp-sub-123" }),
+      idTokenClaims: { sub: "idp-sub-123", [OMNI_CLAIMS_NAMESPACE]: SLIM },
+    });
+    return {
+      ...cfg,
+      oidc: {
+        ...cfg.oidc,
+        fetchUserInfo: mock(async () => {
+          throw error;
+        }),
+      } as unknown as OidcClient,
+    };
+  };
+
+  it("is active with a token the identity provider accepts", async () => {
+    const cfg = makeConfig({ session: makeSession({}) });
+
+    const result = await createGetAuth(cfg)(request);
+
+    expect(result?.authStatus).toBe("active");
+    expect(result?.accessToken).toBe("access-token");
+  });
+
+  it("reports an unexpired token userinfo refuses as ended, never as no workspaces", async () => {
+    // Gatekeeper ended the session the app's tokens belong to (signed out
+    // elsewhere). The access token has not expired, so this is not a refresh
+    // race: the sign-in is over
+    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const cfg = withUserInfoError(
+        new UserInfoError("OIDC userinfo failed: 401 Unauthorized", 401),
+      );
+
+      const result = await createGetAuth(cfg)(request);
+
+      expect(result).not.toBeNull();
+      expect(result?.authStatus).toBe("ended");
+      // the dead token is never handed to the app, nor the slim org ids read with it
+      expect(result?.accessToken).toBeUndefined();
+      expect(result?.organizations).toEqual([]);
+      // nothing signs the person out here: the browser restores the sign-in
+      const signOut = (
+        cfg.authApi as unknown as { signOut: ReturnType<typeof mock> }
+      ).signOut;
+      expect(signOut).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("keeps a userinfo outage active (only a refused token ends the sign-in)", async () => {
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const cfg = withUserInfoError(
+        new UserInfoError("OIDC userinfo failed: 503 Unavailable", 503),
+      );
+
+      const result = await createGetAuth(cfg)(request);
+
+      expect(result?.authStatus).toBe("active");
+      expect(result?.accessToken).toBe("access-token");
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("does not resolve the app's user row with a refused token", async () => {
+    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const cfg = withUserInfoError(
+        new UserInfoError("OIDC userinfo failed: 401 Unauthorized", 401),
+      );
+      const resolveRowId = mock(async () => "row-1");
+
+      await createGetAuth({ ...cfg, resolveRowId })(request);
+
+      expect(resolveRowId).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("fingerprints the identity provider session from the ID token's sid", async () => {
+    const cfg = makeConfig({
+      session: makeSession({}),
+      idTokenClaims: { sub: "idp-sub-123", sid: "abc" },
+    });
+
+    const result = await createGetAuth(cfg)(request);
+
+    expect(result?.idpSessionHash).toBe(
+      "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0",
+    );
+    // the raw session id never reaches the result
+    expect(JSON.stringify(result)).not.toContain('"abc"');
+  });
+
+  it("omits the fingerprint when the ID token carries no sid", async () => {
+    const cfg = makeConfig({ session: makeSession({}) });
+
+    const result = await createGetAuth(cfg)(request);
+
+    expect(result).not.toHaveProperty("idpSessionHash");
   });
 });

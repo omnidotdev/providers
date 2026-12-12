@@ -153,6 +153,241 @@ var ManageTeamLink = ({
     children: children ?? "Manage team in Omni"
   });
 };
+// src/react/SessionRecoveryNotice.tsx
+import { jsx as jsx4, jsxs as jsxs2 } from "react/jsx-runtime";
+var SessionRecoveryNotice = ({
+  recovery,
+  onSignIn,
+  className,
+  titleClassName,
+  textClassName,
+  buttonClassName
+}) => {
+  if (recovery === "idle")
+    return null;
+  if (recovery === "restoring") {
+    return /* @__PURE__ */ jsx4("div", {
+      className,
+      role: "status",
+      "data-session-recovery": recovery,
+      children: /* @__PURE__ */ jsx4("p", {
+        className: textClassName,
+        children: "Signing you back in..."
+      })
+    });
+  }
+  return /* @__PURE__ */ jsxs2("div", {
+    className,
+    "data-session-recovery": recovery,
+    children: [
+      /* @__PURE__ */ jsx4("h2", {
+        className: titleClassName,
+        children: "Your session ended"
+      }),
+      /* @__PURE__ */ jsx4("p", {
+        className: textClassName,
+        children: "Sign in again to pick up where you left off."
+      }),
+      /* @__PURE__ */ jsx4("button", {
+        type: "button",
+        className: buttonClassName,
+        onClick: () => void onSignIn(),
+        children: "Sign in again"
+      })
+    ]
+  });
+};
+// src/react/sessionRecovery.ts
+var NAME = "omni.auth.session-action";
+var MARKER_KEY = `${NAME}.marker`;
+var DONE_KEY = `${NAME}.done`;
+var TAB_KEY = `${NAME}.tab`;
+var ATTEMPT_KEY = `${NAME}.attempt`;
+var MARKER_TTL_MS = 30000;
+var safeGet = (storage, key) => {
+  try {
+    return storage?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+};
+var safeSet = (storage, key, value) => {
+  try {
+    storage?.setItem(key, value);
+  } catch {}
+};
+var safeRemove = (storage, key) => {
+  try {
+    storage?.removeItem(key);
+  } catch {}
+};
+var parse = (raw) => {
+  if (!raw)
+    return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+var browserEnv = () => {
+  const hasWindow = typeof window !== "undefined";
+  const storage = (pick) => {
+    try {
+      return hasWindow ? pick() : null;
+    } catch {
+      return null;
+    }
+  };
+  const locks = typeof navigator !== "undefined" && navigator.locks ? {
+    request: (name, callback) => navigator.locks.request(name, callback)
+  } : null;
+  return {
+    local: storage(() => window.localStorage),
+    session: storage(() => window.sessionStorage),
+    locks,
+    openChannel: typeof BroadcastChannel !== "undefined" ? () => new BroadcastChannel(NAME) : null,
+    onStorage: hasWindow ? (listener) => {
+      const handler = (event) => listener({ key: event.key, newValue: event.newValue });
+      window.addEventListener("storage", handler);
+      return () => window.removeEventListener("storage", handler);
+    } : null,
+    now: Date.now
+  };
+};
+var tabId = (env) => {
+  const existing = safeGet(env.session, TAB_KEY);
+  if (existing)
+    return existing;
+  const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${env.now()}-${Math.random().toString(36).slice(2)}`;
+  safeSet(env.session, TAB_KEY, id);
+  return id;
+};
+var liveMarker = (env) => {
+  const marker = parse(safeGet(env.local, MARKER_KEY));
+  return marker && env.now() - marker.at < MARKER_TTL_MS ? marker : null;
+};
+var post = (env, message) => {
+  const channel = env.openChannel?.();
+  if (!channel)
+    return;
+  try {
+    channel.postMessage(message);
+  } finally {
+    channel.close();
+  }
+};
+var claimSessionAction = async (reason, env = browserEnv()) => {
+  const tab = tabId(env);
+  const claim = () => {
+    const marker = liveMarker(env);
+    if (marker && marker.tab !== tab)
+      return false;
+    safeSet(env.local, MARKER_KEY, JSON.stringify({
+      at: env.now(),
+      tab,
+      reason
+    }));
+    return true;
+  };
+  let isLeader;
+  try {
+    isLeader = env.locks ? await env.locks.request(`${NAME}.lock`, claim) : claim();
+  } catch {
+    isLeader = claim();
+  }
+  if (isLeader)
+    post(env, { type: "started", reason });
+  return isLeader;
+};
+var completeSessionAction = (reason, env = browserEnv()) => {
+  const marker = parse(safeGet(env.local, MARKER_KEY));
+  if (!marker || marker.tab !== tabId(env))
+    return false;
+  safeSet(env.local, DONE_KEY, JSON.stringify({ at: env.now(), reason: marker.reason ?? reason }));
+  safeRemove(env.local, MARKER_KEY);
+  post(env, { type: "done", reason: marker.reason ?? reason });
+  return true;
+};
+var failSessionAction = (env = browserEnv()) => {
+  const marker = parse(safeGet(env.local, MARKER_KEY));
+  if (!marker || marker.tab !== tabId(env))
+    return;
+  safeRemove(env.local, MARKER_KEY);
+  post(env, { type: "failed" });
+};
+var sessionActionDoneSince = (since, env = browserEnv()) => {
+  const done = parse(safeGet(env.local, DONE_KEY));
+  return !!done && done.at > since;
+};
+var sessionActionWaitMs = (env = browserEnv()) => {
+  const marker = liveMarker(env);
+  return marker ? Math.max(0, MARKER_TTL_MS - (env.now() - marker.at)) : 0;
+};
+var recordSessionAttempt = (attempt, env = browserEnv()) => {
+  safeSet(env.session, ATTEMPT_KEY, JSON.stringify({
+    ...attempt,
+    at: env.now()
+  }));
+};
+var lastSessionAttempt = (env = browserEnv()) => parse(safeGet(env.session, ATTEMPT_KEY));
+var resolveSessionAttempt = (env = browserEnv()) => {
+  const attempt = lastSessionAttempt(env);
+  if (!attempt || attempt.resolved)
+    return;
+  safeSet(env.session, ATTEMPT_KEY, JSON.stringify({
+    ...attempt,
+    resolved: true
+  }));
+};
+var subscribeSessionActions = (listener, env = browserEnv()) => {
+  const channel = env.openChannel?.() ?? null;
+  if (channel) {
+    channel.onmessage = (event) => {
+      const data = event.data;
+      if (data && typeof data === "object" && "type" in data)
+        listener(data);
+    };
+  }
+  const stopStorage = channel ? null : env.onStorage?.((event) => {
+    if (event.key !== MARKER_KEY || event.newValue !== null)
+      return;
+    const done = parse(safeGet(env.local, DONE_KEY));
+    listener({ type: "done", reason: done?.reason ?? "ended" });
+  }) ?? null;
+  return () => {
+    if (channel) {
+      channel.onmessage = null;
+      channel.close();
+    }
+    stopStorage?.();
+  };
+};
+var startSignInOnce = async (start, { onWaitExpired } = {}, env = browserEnv()) => {
+  if (await claimSessionAction("sign-in", env)) {
+    recordSessionAttempt({ reason: "sign-in" }, env);
+    try {
+      await start();
+    } catch (err) {
+      failSessionAction(env);
+      throw err;
+    }
+    return "leading";
+  }
+  const stop = subscribeSessionActions((message) => {
+    stop();
+    clearTimeout(timer);
+    if (message.type === "done")
+      window.location.reload();
+    else
+      onWaitExpired?.();
+  }, env);
+  const timer = setTimeout(() => {
+    stop();
+    onWaitExpired?.();
+  }, sessionActionWaitMs(env) || MARKER_TTL_MS);
+  return "following";
+};
 // src/react/useCreateWorkspace.ts
 import { useCallback, useState } from "react";
 
@@ -222,66 +457,171 @@ var useCreateWorkspace = ({
   };
 };
 // src/react/useIdentitySync.ts
-import { useEffect, useRef } from "react";
-var checkIdentity = async (authBaseUrl, subject, fetchImpl = fetch) => {
+import { useCallback as useCallback2, useEffect, useRef, useState as useState2 } from "react";
+
+// src/auth/sessionStatus.ts
+var needsSignIn = (status) => status === "degraded" || status === "ended";
+
+// src/react/useIdentitySync.ts
+var readIdentity = async (authBaseUrl, subject, fetchImpl, idpSessionHash) => {
   try {
     const res = await fetchImpl(`${authBaseUrl.replace(/\/+$/, "")}/api/session/current`, { credentials: "include", cache: "no-store" });
     if (res.status === 401)
-      return "signed-out";
+      return { result: "signed-out" };
     if (!res.ok)
-      return "unknown";
+      return { result: "unknown" };
     const body = await res.json();
     const sub = body.data?.sub;
     if (typeof sub !== "string" || !sub)
-      return "unknown";
-    return sub === subject ? "same" : "switched";
+      return { result: "unknown" };
+    if (sub !== subject)
+      return { result: "switched" };
+    const sessionHash = body.data?.sessionHash;
+    if (typeof sessionHash === "string" && sessionHash && idpSessionHash && sessionHash !== idpSessionHash) {
+      return { result: "session-changed", sessionHash };
+    }
+    return { result: "same" };
   } catch {
-    return "unknown";
+    return { result: "unknown" };
   }
 };
-var ACTED_KEY = "omni.identitySync.acted";
-var ACT_COOLDOWN_MS = 60 * 1000;
-var recentlyActed = (subject) => {
-  try {
-    const [actedFor, at] = (sessionStorage.getItem(ACTED_KEY) ?? "").split("|");
-    return actedFor === subject && Date.now() - Number(at) < ACT_COOLDOWN_MS;
-  } catch {
-    return false;
-  }
-};
-var markActed = (subject) => {
-  try {
-    sessionStorage.setItem(ACTED_KEY, `${subject}|${Date.now()}`);
-  } catch {}
-};
+var checkIdentity = async (authBaseUrl, subject, fetchImpl = fetch, idpSessionHash) => (await readIdentity(authBaseUrl, subject, fetchImpl, idpSessionHash)).result;
+var FOLLOW_COOLDOWN_MS = 60 * 1000;
+var RESTORE_WINDOW_MS = 2 * 60 * 1000;
 function useIdentitySync({
   authBaseUrl,
   subject,
+  authStatus,
+  idpSessionHash,
   onSignedOut,
   onSwitched,
+  onRestore,
+  recheck,
   intervalMs = 5 * 60 * 1000
 }) {
-  const callbacks = useRef({ onSignedOut, onSwitched });
-  callbacks.current = { onSignedOut, onSwitched };
-  useEffect(() => {
-    if (!authBaseUrl || !subject)
+  const [recovery, setRecovery] = useState2(() => subject && needsSignIn(authStatus) ? "restoring" : "idle");
+  const [hasRechecked, setHasRechecked] = useState2(false);
+  const latest = useRef({
+    onSignedOut,
+    onSwitched,
+    onRestore,
+    recheck
+  });
+  latest.current = { onSignedOut, onSwitched, onRestore, recheck };
+  const isActing = useRef(false);
+  const recoveryRef = useRef(recovery);
+  recoveryRef.current = recovery;
+  const loadedAt = useRef(Date.now());
+  const waitTimer = useRef(undefined);
+  const follow = useCallback2((waitMs) => {
+    setRecovery("restoring");
+    clearTimeout(waitTimer.current);
+    waitTimer.current = setTimeout(() => {
+      setRecovery("failed");
+      isActing.current = false;
+    }, waitMs || MARKER_TTL_MS);
+  }, []);
+  const act = useCallback2(async (reason, { key, force = false } = {}) => {
+    if (isActing.current && !force)
       return;
-    let isActing = false;
+    isActing.current = true;
+    if (!force && reason !== "signed-out" && sessionActionDoneSince(loadedAt.current)) {
+      window.location.reload();
+      return;
+    }
+    if (!await claimSessionAction(reason)) {
+      follow(sessionActionWaitMs());
+      return;
+    }
+    recordSessionAttempt({ reason, key });
+    if (reason !== "signed-out")
+      setRecovery("restoring");
+    const { onSignedOut, onSwitched, onRestore } = latest.current;
+    try {
+      if (reason === "signed-out") {
+        await onSignedOut();
+        completeSessionAction(reason);
+      } else if (reason === "switched") {
+        await onSwitched();
+      } else {
+        await (onRestore ?? onSwitched)();
+      }
+    } catch {
+      failSessionAction();
+      setRecovery("failed");
+      isActing.current = false;
+    }
+  }, [follow]);
+  useEffect(() => {
+    if (!subject)
+      return;
+    return subscribeSessionActions((message) => {
+      if (message.type === "started")
+        return;
+      if (!isActing.current && recoveryRef.current === "idle")
+        return;
+      clearTimeout(waitTimer.current);
+      if (message.type === "failed") {
+        setRecovery("failed");
+        isActing.current = false;
+      } else if (message.reason === "signed-out") {
+        latest.current.onSignedOut();
+      } else {
+        window.location.reload();
+      }
+    });
+  }, [subject]);
+  useEffect(() => {
+    if (!subject || needsSignIn(authStatus))
+      return;
+    completeSessionAction("ended");
+    resolveSessionAttempt();
+    if (!isActing.current)
+      setRecovery("idle");
+  }, [subject, authStatus]);
+  useEffect(() => {
+    if (!subject || !needsSignIn(authStatus))
+      return;
+    setRecovery((current) => current === "idle" ? "restoring" : current);
+    const { recheck: recheckSession } = latest.current;
+    if (authStatus === "degraded" && recheckSession && !hasRechecked) {
+      recheckSession().catch(() => {
+        return;
+      }).finally(() => setHasRechecked(true));
+      return;
+    }
+    const attempt = lastSessionAttempt();
+    if (attempt && !attempt.resolved && attempt.reason !== "signed-out" && Date.now() - attempt.at < RESTORE_WINDOW_MS) {
+      failSessionAction();
+      setRecovery("failed");
+      return;
+    }
+    act("ended");
+  }, [subject, authStatus, hasRechecked, act]);
+  useEffect(() => {
+    if (!authBaseUrl || !subject || needsSignIn(authStatus))
+      return;
     let lastCheck = 0;
     const check = async () => {
-      if (isActing || document.visibilityState !== "visible")
+      if (isActing.current || document.visibilityState !== "visible")
         return;
       if (Date.now() - lastCheck < 30 * 1000)
         return;
       lastCheck = Date.now();
-      const result = await checkIdentity(authBaseUrl, subject);
-      if (result !== "switched" && result !== "signed-out")
+      const { result, sessionHash } = await readIdentity(authBaseUrl, subject, fetch, idpSessionHash);
+      if (result === "same" || result === "unknown")
         return;
-      if (recentlyActed(subject))
+      const attempt = lastSessionAttempt();
+      if (result === "session-changed") {
+        if (attempt?.reason === "session-changed" && attempt.key === sessionHash)
+          return;
+        act("session-changed", { key: sessionHash });
         return;
-      isActing = true;
-      markActed(subject);
-      await (result === "switched" ? callbacks.current.onSwitched() : callbacks.current.onSignedOut());
+      }
+      if (attempt?.reason === result && Date.now() - attempt.at < FOLLOW_COOLDOWN_MS) {
+        return;
+      }
+      act(result);
     };
     check();
     const id = setInterval(check, intervalMs);
@@ -291,10 +631,13 @@ function useIdentitySync({
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [authBaseUrl, subject, intervalMs]);
+  }, [authBaseUrl, subject, authStatus, idpSessionHash, intervalMs, act]);
+  useEffect(() => () => clearTimeout(waitTimer.current), []);
+  const signInAgain = useCallback2(() => act("ended", { force: true }), [act]);
+  return { recovery, signInAgain };
 }
 // src/react/useRememberedAccounts.ts
-import { useEffect as useEffect2, useState as useState2 } from "react";
+import { useEffect as useEffect2, useState as useState3 } from "react";
 var isRememberedAccount = (value) => {
   const account = value;
   return typeof account?.handle === "string" && account.handle.length > 0;
@@ -326,7 +669,7 @@ function useRememberedAccounts({
   authBaseUrl,
   enabled = true
 }) {
-  const [accounts, setAccounts] = useState2([]);
+  const [accounts, setAccounts] = useState3([]);
   useEffect2(() => {
     if (!authBaseUrl || !enabled) {
       setAccounts([]);
@@ -380,8 +723,8 @@ function useSessionRefresh(refreshFn, intervalMs = 4 * 60 * 1000) {
   }, [refreshFn, intervalMs]);
 }
 // src/react/WorkspaceProvider.tsx
-import { createContext as createContext2, use as use2, useMemo, useState as useState3 } from "react";
-import { jsx as jsx4 } from "react/jsx-runtime";
+import { createContext as createContext2, use as use2, useMemo, useState as useState4 } from "react";
+import { jsx as jsx5 } from "react/jsx-runtime";
 var WorkspaceContext = createContext2(null);
 function getDefaultWorkspace(workspaces) {
   const personalWorkspace = workspaces.find((w) => w.type === "personal");
@@ -395,7 +738,7 @@ var WorkspaceProvider = ({
 }) => {
   const isDegradedMode = workspaces.length === 0;
   const defaultWorkspace = useMemo(() => getDefaultWorkspace(workspaces), [workspaces]);
-  const [currentWorkspace, setCurrentWorkspaceState] = useState3(defaultWorkspace);
+  const [currentWorkspace, setCurrentWorkspaceState] = useState4(defaultWorkspace);
   const setCurrentWorkspace = (workspaceId) => {
     const workspace = workspaces.find((w) => w.id === workspaceId);
     if (workspace)
@@ -405,7 +748,7 @@ var WorkspaceProvider = ({
     return workspaces.find((w) => w.id === workspaceId);
   };
   const hasMultipleWorkspaces = workspaces.length > 1;
-  return /* @__PURE__ */ jsx4(WorkspaceContext, {
+  return /* @__PURE__ */ jsx5(WorkspaceContext, {
     value: {
       workspaces,
       currentWorkspace,
@@ -425,6 +768,7 @@ export {
   EventsProvider,
   ManageTeamLink,
   WorkspaceProvider as OrganizationProvider,
+  SessionRecoveryNotice,
   WorkspaceProvider,
   accountUrl,
   checkIdentity,
@@ -436,6 +780,7 @@ export {
   hubManageUrl,
   hubPlanUrl,
   otherRememberedAccounts,
+  startSignInOnce,
   useCreateWorkspace,
   useEvents,
   useIdentitySync,

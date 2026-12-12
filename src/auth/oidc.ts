@@ -1,5 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
+import { UserInfoError } from "./userInfoError";
+
 import type { JWTVerifyGetKey } from "jose";
 import type { UserInfoClaims } from "./types";
 
@@ -148,8 +150,9 @@ function createOidcClient(config: OidcClientConfig): OidcClient {
     });
 
     if (!response.ok) {
-      throw new Error(
+      throw new UserInfoError(
         `OIDC userinfo failed: ${response.status} ${response.statusText}`,
+        response.status,
       );
     }
 

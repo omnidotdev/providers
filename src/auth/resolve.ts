@@ -1,3 +1,5 @@
+import { UserInfoError } from "./userInfoError";
+
 import type { VerifyAccessTokenConfig } from "./jwt";
 import type { UserInfoClaims } from "./types";
 
@@ -20,7 +22,10 @@ async function fetchUserInfo(
   });
 
   if (!response.ok) {
-    throw new Error(`Userinfo request failed: ${response.status}`);
+    throw new UserInfoError(
+      `Userinfo request failed: ${response.status}`,
+      response.status,
+    );
   }
 
   return response.json();

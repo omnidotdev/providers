@@ -2,8 +2,10 @@ export { AccountCreditNotice, type AccountCreditNoticeProps, } from "./AccountCr
 export { type HubCreditsParams, type HubInvoicesParams, type HubLinkOptions, type HubManageParams, type HubPlanInterval, type HubPlanParams, accountUrl, hubCreditsUrl, hubInvoicesUrl, hubManageUrl, hubPlanUrl, workspacesUrl, } from "./accountUrl";
 export { EventsProvider, useEvents } from "./EventsProvider";
 export { ManageTeamLink, type ManageTeamLinkProps, gatekeeperOrgManageUrl, } from "./ManageTeamLink";
+export { SessionRecoveryNotice, type SessionRecoveryNoticeProps, } from "./SessionRecoveryNotice";
+export { startSignInOnce } from "./sessionRecovery";
 export { type CreateWorkspaceFlowParams, type CreateWorkspaceStatus, type NamespaceAvailability, type UseCreateWorkspaceOptions, type UseCreateWorkspaceResult, createWorkspaceFlow, useCreateWorkspace, } from "./useCreateWorkspace";
-export { type IdentityCheck, type UseIdentitySyncOptions, checkIdentity, useIdentitySync, } from "./useIdentitySync";
+export { type IdentityCheck, type SessionRecoveryState, type UseIdentitySyncOptions, type UseIdentitySyncResult, checkIdentity, useIdentitySync, } from "./useIdentitySync";
 export { type RememberedAccount, type UseRememberedAccountsOptions, fetchRememberedAccounts, otherRememberedAccounts, useRememberedAccounts, } from "./useRememberedAccounts";
 export { useSessionRefresh } from "./useSessionRefresh";
 export { type WorkspaceClaim, WorkspaceProvider, WorkspaceProvider as OrganizationProvider, useWorkspace, useWorkspace as useOrganization, } from "./WorkspaceProvider";

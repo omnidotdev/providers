@@ -4,10 +4,12 @@ import {
   createOrganizationHydrator,
   isSlimOrganizationClaim,
 } from "./organizations";
+import { hashIdpSession } from "./sessionStatus";
 import { ensureFreshAccessToken, isInvalidGrant } from "./token";
 
 import type { AuthCache } from "./cache";
 import type { OidcClient } from "./oidc";
+import type { AuthStatus } from "./sessionStatus";
 import type { TokenResult } from "./token";
 import type { OrganizationClaim } from "./types";
 
@@ -178,6 +180,20 @@ type GetAuthOptions = {
 
 type GetAuthSession = {
   accessToken?: string;
+  /**
+   * How the sign-in stands with the identity provider (see `AuthStatus`).
+   * `ended` and `degraded` sessions carry no access token and no
+   * organizations: render a sign-in prompt (or restore the sign-in with
+   * `useIdentitySync`), never "signed in with no workspaces"
+   */
+  authStatus: AuthStatus;
+  /**
+   * Fingerprint of the identity provider session the app's tokens were issued
+   * under (`hashIdpSession` of the ID token's `sid`), when the ID token
+   * carries one. Pass it to `useIdentitySync` so the browser notices the
+   * identity provider session was replaced, even by the same account
+   */
+  idpSessionHash?: string;
   organizations: OrganizationClaim[];
   user: {
     id: string;
@@ -219,9 +235,12 @@ type GetAuthSession = {
  * The token refresh is single-flighted per session so a page-load request
  * burst never races refresh-token rotation against itself. A refresh failure
  * (including `isInvalidGrant`) never tears down the still-valid session: it
- * degrades to a session without a fresh access token and lets the app's
- * natural 401 -> re-auth path recover a genuinely dead session, rather than
- * force-logging-out a user who merely lost a benign rotation race.
+ * degrades to a session without a fresh access token (`authStatus:
+ * "degraded"`) rather than force-logging-out a user who merely lost a benign
+ * rotation race. An access token the identity provider refuses (userinfo 401,
+ * the sign-in ended) is dropped and reported as `authStatus: "ended"`, never
+ * served as a signed-in session with no workspaces. Neither signs anyone out
+ * here: the browser restores the sign-in (see `useIdentitySync`).
  * @param config - Auth configuration
  * @returns `getAuth(request)` function that resolves to session or null
  */
@@ -342,6 +361,10 @@ function createGetAuth(config: GetAuthConfig) {
       let identityProviderId = customUser.identityProviderId;
       let rowId: string | undefined = customUser.rowId ?? undefined;
 
+      // Set when userinfo refuses the access token: the sign-in has ended
+      let tokenRejected = false;
+      let idpSessionHash: string | undefined;
+
       // A cached identityProviderId is the marker that getAuth previously wrote
       // the cache for this session, so trust it to skip a redundant rowId
       // resolve. Organizations are intentionally not part of the cache.
@@ -439,6 +462,9 @@ function createGetAuth(config: GetAuthConfig) {
         ): Promise<OrganizationClaim[] | undefined> =>
           orgHydrator.hydrate(expectedSub, accessToken, {
             forceRefresh: forceRefreshOrgs,
+            onRejected: () => {
+              tokenRejected = true;
+            },
           });
 
         // Extract claims from ID token (verified via OIDC discovery + JWKS)
@@ -448,6 +474,13 @@ function createGetAuth(config: GetAuthConfig) {
 
             if (!identityProviderId) {
               identityProviderId = payload.sub ?? null;
+            }
+
+            // The identity provider session the tokens were issued under, as
+            // a fingerprint the browser can compare with the identity
+            // provider's current session (never the raw id)
+            if (typeof payload.sid === "string" && payload.sid) {
+              idpSessionHash = await hashIdpSession(payload.sid);
             }
 
             // Organizations come straight from the freshly verified token, so
@@ -492,9 +525,19 @@ function createGetAuth(config: GetAuthConfig) {
         // that carried no org claim: recover organizations from userinfo so the
         // dashboard does not lose every workspace after a token refresh (the id
         // token is only issued at login, not on the refresh-token grant).
-        if (organizations.length === 0) {
+        if (organizations.length === 0 && !tokenRejected) {
           const recovered = await orgsFromUserInfo(identityProviderId);
           if (recovered !== undefined) organizations = recovered;
+        }
+
+        // The identity provider refused the access token: the sign-in ended
+        // (signed out, revoked, or its identity provider session is gone).
+        // Not a refresh race, since the token was handed out as unexpired.
+        // Drop the dead token and the workspaces read with it so the app
+        // never acts with it or shows a signed-in page with no workspaces
+        if (tokenRejected) {
+          accessToken = undefined;
+          organizations = [];
         }
 
         // Retry rowId resolution whenever it is still missing, even for an
@@ -544,13 +587,13 @@ function createGetAuth(config: GetAuthConfig) {
         }
       } catch (err) {
         // A failed token refresh must NOT tear down a still-valid session. The
-        // BA session (getSession above) is intact; the refresh most often fails
+        // BA session (getSession above) is intact; the refresh may have failed
         // only because a concurrent SSR request already rotated the single-use
         // refresh token. Signing out here logged users out in bursts on every
         // app re-open. Degrade instead: serve the session without a fresh
-        // access token. A genuinely dead session self-heals on the next request
-        // via the app's 401 -> re-auth redirect, without punishing the benign
-        // rotation race.
+        // access token (`authStatus: "degraded"`). The browser checks once
+        // more and then restores a genuinely dead sign-in (useIdentitySync),
+        // without punishing the benign rotation race.
         if (isInvalidGrant(err)) {
           console.warn(
             `${logPrefix} Token refresh failed (likely a rotation race); serving session without a fresh access token`,
@@ -624,10 +667,18 @@ function createGetAuth(config: GetAuthConfig) {
         ...sessionRow
       } = session.session as Record<string, unknown>;
 
+      const authStatus: AuthStatus = tokenRejected
+        ? "ended"
+        : accessToken
+          ? "active"
+          : "degraded";
+
       return {
         ...session,
         session: sessionRow,
         accessToken,
+        authStatus,
+        ...(idpSessionHash ? { idpSessionHash } : {}),
         organizations,
         user: {
           ...session.user,
