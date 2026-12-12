@@ -115,6 +115,49 @@ var costHeader = (headers, name) => {
   return Number.isFinite(value) && value >= 0 ? value : null;
 };
 var estimateSynapseCostCents = (inputTokens, outputTokens, rate) => inputTokens / 1e6 * rate.inputCentsPerMTok + outputTokens / 1e6 * rate.outputCentsPerMTok;
+var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var toGatewayMessages = (messages) => messages.flatMap((message) => {
+  const { role, content } = message;
+  if (typeof content === "string" || !content.some((block) => block.type === "tool_result")) {
+    return [message];
+  }
+  const turns = [];
+  let run = [];
+  for (const block of content) {
+    if (block.type !== "tool_result") {
+      run.push(block);
+      continue;
+    }
+    if (run.length > 0)
+      turns.push({ role, content: run });
+    run = [];
+    turns.push({ role, content: [block] });
+  }
+  if (run.length > 0)
+    turns.push({ role, content: run });
+  return turns;
+});
+var toGatewayTool = ({ name, description, input_schema }) => ({
+  name,
+  ...description !== undefined && { description },
+  input_schema
+});
+var responseBlocks = (content) => {
+  const blocks = [];
+  for (const block of content ?? []) {
+    if (block.type === "text" && typeof block.text === "string" && block.text.trim() !== "") {
+      blocks.push({ type: "text", text: block.text });
+    } else if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") {
+      blocks.push({
+        type: "tool_use",
+        id: block.id,
+        name: block.name,
+        input: isRecord(block.input) ? block.input : {}
+      });
+    }
+  }
+  return blocks;
+};
 var createSynapseClient = (config) => {
   const baseUrl = config.baseUrl.replace(/\/+$/, "");
   const doFetch = config.fetchImpl ?? fetch;
@@ -141,7 +184,11 @@ var createSynapseClient = (config) => {
             model: config.model,
             max_tokens: input.maxTokens,
             system: input.system,
-            messages: input.messages,
+            messages: toGatewayMessages(input.messages),
+            ...input.tools && input.tools.length > 0 ? {
+              tools: input.tools.map(toGatewayTool),
+              tool_choice: { type: "auto" }
+            } : {},
             ...input.outputConfig && { output_config: input.outputConfig }
           }),
           signal: controller.signal
@@ -167,6 +214,7 @@ var createSynapseClient = (config) => {
       const chargeIds = (res.headers.get(SYNAPSE_CHARGE_HEADER) ?? "").split(",").map((id) => id.trim()).filter(Boolean);
       return {
         text,
+        content: responseBlocks(data.content),
         usage: { inputTokens, outputTokens, costCents, chargedUsd, credits },
         model: typeof data.model === "string" && data.model.trim() ? data.model.trim() : null,
         stopReason: typeof data.stop_reason === "string" ? data.stop_reason : null,

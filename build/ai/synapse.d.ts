@@ -15,7 +15,12 @@
  * the gateway's HTTP `status` so a product can map it onto its own UX (e.g.
  * 402 insufficient credits to an out-of-credits prompt, 503 to unavailable).
  * A per-request key (BYOK) overrides the configured key and is the only path a
- * caller's own key ever takes
+ * caller's own key ever takes.
+ *
+ * A call can offer the model tools: the result then carries the model's
+ * `tool_use` blocks and a `tool_use` stop reason, and the caller runs the
+ * tools and sends `tool_result` blocks back in the next call, one model step
+ * per call (an agent loop the caller drives)
  */
 /**
  * A failed Synapse call. `message` stays generic (`synapse request failed: ...`)
@@ -49,15 +54,61 @@ export interface SynapseImageBlock {
 /** One content block of a multimodal message. */
 export type SynapseContentBlock = SynapseTextBlock | SynapseImageBlock;
 /**
+ * The model asking to call a tool. It arrives in a result's `content` and goes
+ * back unchanged in the assistant turn that precedes its
+ * {@link SynapseToolResultBlock}
+ */
+export interface SynapseToolUseBlock {
+    type: "tool_use";
+    /** Id the matching tool result refers to */
+    id: string;
+    /** The tool to call, one of the request's `tools` */
+    name: string;
+    /**
+     * Arguments as the model wrote them. Validate them against the tool's
+     * schema before running the tool
+     */
+    input: Record<string, unknown>;
+}
+/**
+ * The outcome of a tool call, sent in the user turn after the assistant turn
+ * that asked for it. `content` is text only (the gateway accepts no blocks
+ * here), so serialize a structured result, e.g. as JSON. The gateway does not
+ * pass `is_error` on to the model yet, so a failed call should also say it
+ * failed in `content`
+ */
+export interface SynapseToolResultBlock {
+    type: "tool_result";
+    /** The {@link SynapseToolUseBlock.id} this answers */
+    tool_use_id: string;
+    content?: string;
+    is_error?: boolean;
+}
+/** One content block of a conversation turn */
+export type SynapseMessageBlock = SynapseContentBlock | SynapseToolUseBlock | SynapseToolResultBlock;
+/**
  * A single Anthropic-style conversation turn. `content` is a plain string for a
- * text-only turn, or an array of blocks for a multimodal turn (text + inline
- * images, e.g. a render handed to a vision model). Both forms are passed through
- * to `/v1/messages` unchanged
+ * text-only turn, or an array of blocks: text and inline images (e.g. a render
+ * handed to a vision model), an assistant turn's tool calls, or a user turn's
+ * tool results. Turns are passed through to `/v1/messages` unchanged, except
+ * that a turn carrying tool results is sent as one turn per result (see
+ * {@link SynapseMessagesInput.messages})
  */
 export interface SynapseMessage {
     role: "user" | "assistant";
-    content: string | SynapseContentBlock[];
+    content: string | SynapseMessageBlock[];
 }
+/** A tool the model may call, in the Anthropic `/v1/messages` shape */
+export interface SynapseTool {
+    /** Name the model calls the tool by */
+    name: string;
+    /** What the tool does and when to use it, for the model */
+    description?: string;
+    /** JSON Schema (an object schema) for the tool's input */
+    input_schema: Record<string, unknown>;
+}
+/** A content block of a result: text, or a tool the model wants to call */
+export type SynapseResponseBlock = SynapseTextBlock | SynapseToolUseBlock;
 /** Spend rate for a model in US cents per million tokens. */
 export interface SynapseModelRate {
     inputCentsPerMTok: number;
@@ -106,7 +157,16 @@ export declare const SYNAPSE_COST_HEADERS: {
 export declare const SYNAPSE_CHARGE_HEADER = "x-synapse-charge-id";
 /** The result of a messages call: concatenated text plus usage. */
 export interface SynapseResult {
+    /** The text blocks of {@link content}, concatenated */
     text: string;
+    /**
+     * The response's text and tool use blocks, in order. Send them back as the
+     * next call's assistant turn (`{ role: "assistant", content }`), followed
+     * by a user turn with a {@link SynapseToolResultBlock} for each tool use.
+     * Blank text blocks are left out, since a request may not carry them, so
+     * this is empty when the model said nothing
+     */
+    content: SynapseResponseBlock[];
     usage: SynapseUsage;
     /**
      * The model that actually served the call, as the gateway reports it (it
@@ -115,8 +175,10 @@ export interface SynapseResult {
      */
     model: string | null;
     /**
-     * Why generation stopped (`end_turn`, `max_tokens`, `refusal`, ...), or
-     * null when not reported. `max_tokens` means the output was cut off
+     * Why generation stopped, or null when not reported: `end_turn` (done),
+     * `tool_use` (the model wants the tool calls in {@link content} run),
+     * `max_tokens` (the output was cut off, any tool call in it may be
+     * incomplete). The gateway reports a refusal as `end_turn`
      */
     stopReason: string | null;
     /**
@@ -154,8 +216,19 @@ export interface SynapseClientConfig {
 export interface SynapseMessagesInput {
     /** System prompt. */
     system: string;
-    /** Conversation turns. */
+    /**
+     * Conversation turns. A turn carrying tool results is sent as one turn per
+     * result (other blocks beside them keep their order in turns of their own):
+     * the gateway keeps a single tool result per turn, and consecutive turns of
+     * one role reach the model as one turn
+     */
     messages: SynapseMessage[];
+    /**
+     * Tools the model may call. The model always chooses whether to call one
+     * (`tool_choice` `auto`), since current models reject a forced choice. Only
+     * `name`, `description`, and `input_schema` are sent
+     */
+    tools?: SynapseTool[];
     /** Output token ceiling for this call. */
     maxTokens: number;
     /** Per-request key (BYOK), used instead of the configured key when present. */
@@ -167,7 +240,10 @@ export interface SynapseMessagesInput {
     outputConfig?: Record<string, unknown>;
 }
 export interface SynapseClient {
-    /** Call `/v1/messages`; returns the concatenated text and usage. */
+    /**
+     * Call `/v1/messages` once (one model step); returns the text, the content
+     * blocks (including any tool calls), the stop reason, and usage
+     */
     messages(input: SynapseMessagesInput): Promise<SynapseResult>;
 }
 /** Estimate spend in US cents from token counts and a per-model rate. */
