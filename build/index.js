@@ -83567,7 +83567,7 @@ class NoopEventsProvider {
       id: crypto.randomUUID(),
       name: input.name,
       typePattern: input.typePattern,
-      targetUrl: input.targetUrl,
+      targetHint: new URL(input.targetUrl).host,
       sourcePattern: input.sourcePattern ?? null,
       signatureHeader: input.signatureHeader ?? "x-vortex-signature",
       enabled: true,
