@@ -19,40 +19,36 @@ type AuthMiddleware = NonNullable<
  * @example
  * betterAuth({ plugins: [genericOAuth(...), redactSessionToken()] })
  */
-/** Better Auth's API module, kept out of bundlers' static resolution */
-const BETTER_AUTH_API: string = "better-auth/api";
-
 const redactSessionToken = () => {
   // better-auth is an optional peer: it is loaded on the first `/get-session`
   // call, never when `@omnidotdev/providers/auth` is imported, so a service
   // that imports this entry without better-auth installed does not crash
   let middleware: Promise<AuthMiddleware> | undefined;
   const load = () => {
-    middleware ??=
-      // a non-literal specifier, so a service that bundles its server without
-      // better-auth installed does not fail to resolve it at build time
-      (
-        import(BETTER_AUTH_API) as Promise<typeof import("better-auth/api")>
-      ).then(({ createAuthMiddleware }) =>
-        createAuthMiddleware(async (ctx) => {
-          const returned = ctx.context.returned as
-            | { session?: Record<string, unknown> | null }
-            | null
-            | undefined;
-          if (
-            !returned ||
-            typeof returned !== "object" ||
-            returned instanceof Response ||
-            !returned.session ||
-            !("token" in returned.session)
-          ) {
-            return;
-          }
+    // A literal specifier, so an app's server bundler includes
+    // `better-auth/api`: an app image that ships only its bundle has no
+    // node_modules to resolve a non-literal one from at runtime. A service
+    // that bundles without better-auth installed marks it external instead
+    middleware ??= import("better-auth/api").then(({ createAuthMiddleware }) =>
+      createAuthMiddleware(async (ctx) => {
+        const returned = ctx.context.returned as
+          | { session?: Record<string, unknown> | null }
+          | null
+          | undefined;
+        if (
+          !returned ||
+          typeof returned !== "object" ||
+          returned instanceof Response ||
+          !returned.session ||
+          !("token" in returned.session)
+        ) {
+          return;
+        }
 
-          const { token: _token, ...session } = returned.session;
-          return ctx.json({ ...returned, session });
-        }),
-      );
+        const { token: _token, ...session } = returned.session;
+        return ctx.json({ ...returned, session });
+      }),
+    );
     return middleware;
   };
 
