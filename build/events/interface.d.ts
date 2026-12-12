@@ -97,7 +97,8 @@ type Subscription = {
     id: string;
     name: string;
     typePattern: string;
-    targetUrl: string;
+    /** Masked target (host plus the URL's last characters); Vortex stores the full URL encrypted and never returns it */
+    targetHint: string;
     sourcePattern: string | null;
     signatureHeader: string;
     enabled: boolean;
