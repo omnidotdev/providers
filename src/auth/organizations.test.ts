@@ -5,6 +5,7 @@ import {
   isSlimOrganizationClaim,
 } from "./organizations";
 import { OMNI_CLAIMS_NAMESPACE } from "./types";
+import { UserInfoError } from "./userInfoError";
 
 import type { OrganizationClaim, UserInfoClaims } from "./types";
 
@@ -242,6 +243,59 @@ describe("createOrganizationHydrator logging", () => {
       expect(logged.some((arg) => arg === error)).toBe(false);
       expect(JSON.stringify(logged)).toContain("userinfo request failed");
       expect(JSON.stringify(logged)).not.toContain("person@example.com");
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+});
+
+describe("createOrganizationHydrator refused tokens", () => {
+  it("reports a refused access token and drops the subject's cached workspaces", async () => {
+    let refuse = false;
+    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      const { hydrator, fetchUserInfo } = makeHydrator(async () => {
+        if (refuse) {
+          throw new UserInfoError(
+            "OIDC userinfo failed: 401 Unauthorized",
+            401,
+          );
+        }
+        return userInfo();
+      });
+
+      // Warm the cache with a live token
+      expect(await hydrator.hydrate(SUB, "at")).toEqual(richOrgs);
+
+      refuse = true;
+      const onRejected = mock(() => {});
+      expect(
+        await hydrator.hydrate(SUB, "dead", { forceRefresh: true, onRejected }),
+      ).toBeUndefined();
+      expect(onRejected).toHaveBeenCalledTimes(1);
+
+      // The ended sign-in's workspaces are not served from cache afterwards
+      expect(
+        await hydrator.hydrate(SUB, "dead", { onRejected }),
+      ).toBeUndefined();
+      expect(fetchUserInfo).toHaveBeenCalledTimes(3);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("does not report an outage as a refused token", async () => {
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const { hydrator } = makeHydrator(async () => {
+        throw new UserInfoError("OIDC userinfo failed: 503 Unavailable", 503);
+      });
+      const onRejected = mock(() => {});
+
+      expect(await hydrator.hydrate(SUB, "at", { onRejected })).toBeUndefined();
+      expect(onRejected).not.toHaveBeenCalled();
     } finally {
       errorSpy.mockRestore();
     }

@@ -1,5 +1,6 @@
 import { readOrgClaims } from "./claims";
 import { fetchUserInfo as fetchUserInfoFromUrl } from "./resolve";
+import { isAccessTokenRejected } from "./userInfoError";
 
 import type { OrganizationClaim, UserInfoClaims } from "./types";
 
@@ -41,6 +42,13 @@ type HydrateOptions = {
    * cached). Use on surfaces that must reflect a workspace created out-of-band
    */
   forceRefresh?: boolean;
+  /**
+   * Called when userinfo refuses the access token (HTTP 401): the sign-in it
+   * belongs to has ended. `hydrate` still resolves `undefined`, so callers
+   * that do not pass this keep their behavior; `getAuth` uses it to report
+   * the session as ended rather than as signed in with no workspaces
+   */
+  onRejected?: () => void;
 };
 
 type OrganizationHydrator = {
@@ -177,6 +185,15 @@ const createOrganizationHydrator = (
 
       return organizations;
     } catch (err) {
+      if (isAccessTokenRejected(err)) {
+        // The sign-in ended: never keep serving its workspaces from cache
+        if (subject) cache.delete(subject);
+        console.warn(
+          `${logPrefix} userinfo refused the access token; the sign-in has ended`,
+        );
+        opts?.onRejected?.();
+        return undefined;
+      }
       console.error(
         `${logPrefix} userinfo org hydration failed:`,
         err instanceof Error ? err.message : String(err),

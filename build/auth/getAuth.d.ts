@@ -1,5 +1,6 @@
 import type { AuthCache } from "./cache";
 import type { OidcClient } from "./oidc";
+import type { AuthStatus } from "./sessionStatus";
 import type { OrganizationClaim } from "./types";
 /** Token body returned by Better Auth's `getAccessToken` / `refreshToken` */
 type BetterAuthTokenBody = {
@@ -174,6 +175,20 @@ type GetAuthOptions = {
 };
 type GetAuthSession = {
     accessToken?: string;
+    /**
+     * How the sign-in stands with the identity provider (see `AuthStatus`).
+     * `ended` and `degraded` sessions carry no access token and no
+     * organizations: render a sign-in prompt (or restore the sign-in with
+     * `useIdentitySync`), never "signed in with no workspaces"
+     */
+    authStatus: AuthStatus;
+    /**
+     * Fingerprint of the identity provider session the app's tokens were issued
+     * under (`hashIdpSession` of the ID token's `sid`), when the ID token
+     * carries one. Pass it to `useIdentitySync` so the browser notices the
+     * identity provider session was replaced, even by the same account
+     */
+    idpSessionHash?: string;
     organizations: OrganizationClaim[];
     user: {
         id: string;
@@ -211,9 +226,12 @@ type GetAuthSession = {
  * The token refresh is single-flighted per session so a page-load request
  * burst never races refresh-token rotation against itself. A refresh failure
  * (including `isInvalidGrant`) never tears down the still-valid session: it
- * degrades to a session without a fresh access token and lets the app's
- * natural 401 -> re-auth path recover a genuinely dead session, rather than
- * force-logging-out a user who merely lost a benign rotation race.
+ * degrades to a session without a fresh access token (`authStatus:
+ * "degraded"`) rather than force-logging-out a user who merely lost a benign
+ * rotation race. An access token the identity provider refuses (userinfo 401,
+ * the sign-in ended) is dropped and reported as `authStatus: "ended"`, never
+ * served as a signed-in session with no workspaces. Neither signs anyone out
+ * here: the browser restores the sign-in (see `useIdentitySync`).
  * @param config - Auth configuration
  * @returns `getAuth(request)` function that resolves to session or null
  */

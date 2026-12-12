@@ -35,6 +35,13 @@ type HydrateOptions = {
      * cached). Use on surfaces that must reflect a workspace created out-of-band
      */
     forceRefresh?: boolean;
+    /**
+     * Called when userinfo refuses the access token (HTTP 401): the sign-in it
+     * belongs to has ended. `hydrate` still resolves `undefined`, so callers
+     * that do not pass this keep their behavior; `getAuth` uses it to report
+     * the session as ended rather than as signed in with no workspaces
+     */
+    onRejected?: () => void;
 };
 type OrganizationHydrator = {
     /**

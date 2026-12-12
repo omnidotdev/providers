@@ -5224,6 +5224,17 @@ var hostSetCookieForwarder = (server) => {
   return null;
 };
 
+// src/auth/userInfoError.ts
+class UserInfoError extends Error {
+  status;
+  constructor(message, status) {
+    super(message);
+    this.name = "UserInfoError";
+    this.status = status;
+  }
+}
+var isAccessTokenRejected = (err) => typeof err === "object" && err !== null && err.status === 401;
+
 // src/auth/resolve.ts
 async function fetchUserInfo(token, userinfoUrl) {
   const response = await fetch(userinfoUrl, {
@@ -5231,7 +5242,7 @@ async function fetchUserInfo(token, userinfoUrl) {
     signal: AbortSignal.timeout(1e4)
   });
   if (!response.ok) {
-    throw new Error(`Userinfo request failed: ${response.status}`);
+    throw new UserInfoError(`Userinfo request failed: ${response.status}`, response.status);
   }
   return response.json();
 }
@@ -5300,6 +5311,13 @@ var createOrganizationHydrator = (config) => {
         remember(subject, organizations);
       return organizations;
     } catch (err) {
+      if (isAccessTokenRejected(err)) {
+        if (subject)
+          cache.delete(subject);
+        console.warn(`${logPrefix} userinfo refused the access token; the sign-in has ended`);
+        opts?.onRejected?.();
+        return;
+      }
       console.error(`${logPrefix} userinfo org hydration failed:`, err instanceof Error ? err.message : String(err));
       return;
     }
@@ -5320,6 +5338,17 @@ var createOrganizationHydrator = (config) => {
   };
   return { hydrate, resolve, forget };
 };
+
+// src/auth/sessionStatus.ts
+var needsSignIn = (status) => status === "degraded" || status === "ended";
+async function hashIdpSession(sessionId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sessionId));
+  let binary = "";
+  for (const byte of new Uint8Array(digest)) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
 
 // src/auth/token.ts
 var TOKEN_RETRY_DELAYS_MS = [300, 1200];
@@ -5444,6 +5473,8 @@ function createGetAuth(config) {
       const customUser = session.user;
       let identityProviderId = customUser.identityProviderId;
       let rowId = customUser.rowId ?? undefined;
+      let tokenRejected = false;
+      let idpSessionHash;
       const hasCachedData = !!identityProviderId;
       const sessionKey = session.session?.token ?? session.user.id;
       try {
@@ -5498,13 +5529,19 @@ function createGetAuth(config) {
           console.warn(`${logPrefix} No access token after refresh attempt`);
         }
         const orgsFromUserInfo = (expectedSub) => orgHydrator.hydrate(expectedSub, accessToken, {
-          forceRefresh: forceRefreshOrgs
+          forceRefresh: forceRefreshOrgs,
+          onRejected: () => {
+            tokenRejected = true;
+          }
         });
         if (tokenResult?.idToken) {
           try {
             const payload = await oidc.verifyIdToken(tokenResult.idToken);
             if (!identityProviderId) {
               identityProviderId = payload.sub ?? null;
+            }
+            if (typeof payload.sid === "string" && payload.sid) {
+              idpSessionHash = await hashIdpSession(payload.sid);
             }
             const tokenOrgs = readOrgClaims(payload);
             if (tokenOrgs !== undefined) {
@@ -5520,10 +5557,14 @@ function createGetAuth(config) {
             console.error(`${logPrefix} JWT verification failed:`, jwtError instanceof Error ? jwtError.message : String(jwtError));
           }
         }
-        if (organizations.length === 0) {
+        if (organizations.length === 0 && !tokenRejected) {
           const recovered = await orgsFromUserInfo(identityProviderId);
           if (recovered !== undefined)
             organizations = recovered;
+        }
+        if (tokenRejected) {
+          accessToken = undefined;
+          organizations = [];
         }
         const needsRowId = !!resolveRowId && rowId === undefined && !!accessToken;
         if (identityProviderId && (!hasCachedData || needsRowId)) {
@@ -5593,10 +5634,13 @@ function createGetAuth(config) {
         userAgent: _userAgent,
         ...sessionRow
       } = session.session;
+      const authStatus = tokenRejected ? "ended" : accessToken ? "active" : "degraded";
       return {
         ...session,
         session: sessionRow,
         accessToken,
+        authStatus,
+        ...idpSessionHash ? { idpSessionHash } : {},
         organizations,
         user: {
           ...session.user,
@@ -5724,7 +5768,7 @@ function createOidcClient(config) {
       signal: AbortSignal.timeout(15000)
     });
     if (!response.ok) {
-      throw new Error(`OIDC userinfo failed: ${response.status} ${response.statusText}`);
+      throw new UserInfoError(`OIDC userinfo failed: ${response.status} ${response.statusText}`, response.status);
     }
     return await response.json();
   }
@@ -5773,6 +5817,7 @@ export {
   GatekeeperOrgClient,
   GatekeeperOrgError,
   OMNI_CLAIMS_NAMESPACE,
+  UserInfoError,
   buildIdpLogoutUrl,
   createAccessTokenVerifier,
   createAuthCache,
@@ -5789,11 +5834,14 @@ export {
   formatRelativeTime,
   gatekeeperForwardingHeaders,
   getInviteTimeInfo,
+  hashIdpSession,
+  isAccessTokenRejected,
   isIdTokenExpired,
   isInvalidGrant,
   isInvitationExpired,
   isJwtFormat,
   isSlimOrganizationClaim,
+  needsSignIn,
   normalizeWorkspaceLinks,
   publicWorkspaceLinks,
   redactSessionToken,

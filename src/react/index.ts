@@ -23,6 +23,11 @@ export {
   gatekeeperOrgManageUrl,
 } from "./ManageTeamLink";
 export {
+  SessionRecoveryNotice,
+  type SessionRecoveryNoticeProps,
+} from "./SessionRecoveryNotice";
+export { startSignInOnce } from "./sessionRecovery";
+export {
   type CreateWorkspaceFlowParams,
   type CreateWorkspaceStatus,
   type NamespaceAvailability,
@@ -33,7 +38,9 @@ export {
 } from "./useCreateWorkspace";
 export {
   type IdentityCheck,
+  type SessionRecoveryState,
   type UseIdentitySyncOptions,
+  type UseIdentitySyncResult,
   checkIdentity,
   useIdentitySync,
 } from "./useIdentitySync";

@@ -39,6 +39,7 @@ export {
 } from "./organizations";
 export { redactSessionToken } from "./redactSessionToken";
 export { fetchUserInfo, resolveAccessToken } from "./resolve";
+export { hashIdpSession, needsSignIn } from "./sessionStatus";
 export { switchAccountParams } from "./switchAccount";
 export {
   ensureFreshAccessToken,
@@ -46,6 +47,7 @@ export {
   isInvalidGrant,
 } from "./token";
 export { OMNI_CLAIMS_NAMESPACE } from "./types";
+export { UserInfoError, isAccessTokenRejected } from "./userInfoError";
 export {
   normalizeWorkspaceLinks,
   publicWorkspaceLinks,
@@ -90,6 +92,7 @@ export type {
   OrganizationHydratorConfig,
 } from "./organizations";
 export type { ResolveAccessTokenConfig } from "./resolve";
+export type { AuthStatus } from "./sessionStatus";
 export type { EnsureFreshTokenConfig, TokenResult } from "./token";
 export type {
   OrganizationClaim,
