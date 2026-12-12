@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.27.1
+
+### Patch Changes
+
+- [#185](https://github.com/omnidotdev/providers/pull/185) [`b3c5a76`](https://github.com/omnidotdev/providers/commit/b3c5a762a3601f814d1748e94411cf609434b551) Thanks [@coopbri](https://github.com/coopbri)! - `redactSessionToken` loads `better-auth/api` by a literal `import()` again, so an app's server bundler includes it. Since 0.25.3 the non-literal specifier left it out of app bundles, and an app image that ships only its bundle failed every `/get-session` call (`Cannot find package 'better-auth'`), so signing in appeared to do nothing. A service that bundles its server without better-auth installed should mark `better-auth` external in its bundler.
+
 ## 0.27.0
 
 ### Minor Changes
