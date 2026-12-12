@@ -7,6 +7,13 @@ import {
   estimateSynapseCostCents,
 } from "./synapse";
 
+import type {
+  SynapseMessage,
+  SynapseResponseBlock,
+  SynapseTool,
+  SynapseToolResultBlock,
+} from "./synapse";
+
 /** Build a fetch stub recording calls and returning a scripted response. */
 const makeFetch = (res: {
   ok?: boolean;
@@ -412,6 +419,239 @@ describe("createSynapseClient.messages", () => {
       client.messages({ system: "", messages: [], maxTokens: 10 }),
     ).rejects.toThrow("no api key available");
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("createSynapseClient.messages tool use", () => {
+  const LIST_SERVICES = {
+    name: "list_services",
+    description: "List the services in a project",
+    input_schema: {
+      type: "object",
+      properties: { project: { type: "string" } },
+      required: ["project"],
+    },
+  };
+
+  const TOOL_USE_CONTENT: SynapseResponseBlock[] = [
+    { type: "text", text: "Checking the project." },
+    {
+      type: "tool_use",
+      id: "toolu_1",
+      name: "list_services",
+      input: { project: "storefront" },
+    },
+    {
+      type: "tool_use",
+      id: "toolu_2",
+      name: "get_logs",
+      input: { service: "web", lines: 50 },
+    },
+  ];
+
+  const TOOL_USE_BODY = {
+    model: "claude-sonnet-5-5",
+    stop_reason: "tool_use",
+    content: TOOL_USE_CONTENT,
+    usage: { input_tokens: 900, output_tokens: 80 },
+  };
+
+  const client = (fetchImpl: typeof fetch) =>
+    createSynapseClient({
+      baseUrl: "https://g",
+      apiKey: "k",
+      model: "anthropic/claude-sonnet-5-5",
+      fetchImpl,
+    });
+
+  test("sends tools with tool_choice auto, only the fields the gateway reads", async () => {
+    const { fetchImpl, calls } = makeFetch({ body: TOOL_USE_BODY });
+
+    await client(fetchImpl).messages({
+      system: "sys",
+      messages: [{ role: "user", content: "what is running?" }],
+      maxTokens: 1024,
+      tools: [
+        LIST_SERVICES,
+        // extra fields a caller may carry are not sent
+        {
+          name: "get_logs",
+          input_schema: { type: "object" },
+          strict: true,
+          cache_control: { type: "ephemeral" },
+        } as SynapseTool,
+      ],
+    });
+
+    const payload = JSON.parse(calls[0]!.init!.body as string);
+    expect(payload.tools).toEqual([
+      LIST_SERVICES,
+      { name: "get_logs", input_schema: { type: "object" } },
+    ]);
+    expect(payload.tool_choice).toEqual({ type: "auto" });
+  });
+
+  test("sends neither tools nor tool_choice without tools", async () => {
+    for (const tools of [undefined, []]) {
+      const { fetchImpl, calls } = makeFetch({ body: OK_BODY });
+
+      await client(fetchImpl).messages({
+        system: "sys",
+        messages: [{ role: "user", content: "hi" }],
+        maxTokens: 10,
+        tools,
+      });
+
+      // the text-only request body is exactly what it was before tool use
+      expect(JSON.parse(calls[0]!.init!.body as string)).toEqual({
+        model: "anthropic/claude-sonnet-5-5",
+        max_tokens: 10,
+        system: "sys",
+        messages: [{ role: "user", content: "hi" }],
+      });
+    }
+  });
+
+  test("returns the tool use blocks in order with the tool_use stop reason", async () => {
+    const { fetchImpl } = makeFetch({ body: TOOL_USE_BODY });
+
+    const result = await client(fetchImpl).messages({
+      system: "",
+      messages: [{ role: "user", content: "what is running?" }],
+      maxTokens: 1024,
+      tools: [LIST_SERVICES],
+    });
+
+    expect(result.stopReason).toBe("tool_use");
+    expect(result.text).toBe("Checking the project.");
+    expect(result.content).toEqual(TOOL_USE_CONTENT);
+  });
+
+  test("leaves out blank text, unknown blocks, and malformed tool uses", async () => {
+    const { fetchImpl } = makeFetch({
+      body: {
+        stop_reason: "tool_use",
+        content: [
+          { type: "text", text: "" },
+          { type: "text", text: "  \n" },
+          { type: "thinking", thinking: "" },
+          { type: "tool_use", name: "no_id", input: {} },
+          { type: "tool_use", id: "toolu_3", input: {} },
+          { type: "tool_use", id: "toolu_4", name: "list_projects" },
+          { type: "tool_use", id: "toolu_5", name: "bad_input", input: [1] },
+        ],
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    });
+
+    const result = await client(fetchImpl).messages({
+      system: "",
+      messages: [],
+      maxTokens: 10,
+    });
+
+    expect(result.content).toEqual([
+      { type: "tool_use", id: "toolu_4", name: "list_projects", input: {} },
+      { type: "tool_use", id: "toolu_5", name: "bad_input", input: {} },
+    ]);
+  });
+
+  test("a text-only reply returns its text as a single text block", async () => {
+    const { fetchImpl } = makeFetch({
+      body: {
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: "All services are healthy." }],
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    });
+
+    const result = await client(fetchImpl).messages({
+      system: "",
+      messages: [],
+      maxTokens: 10,
+    });
+
+    expect(result.stopReason).toBe("end_turn");
+    expect(result.text).toBe("All services are healthy.");
+    expect(result.content).toEqual([
+      { type: "text", text: "All services are healthy." },
+    ]);
+  });
+
+  test("sends the assistant tool calls back and one turn per tool result", async () => {
+    const first = makeFetch({ body: TOOL_USE_BODY });
+    const step = await client(first.fetchImpl).messages({
+      system: "",
+      messages: [{ role: "user", content: "what is running?" }],
+      maxTokens: 1024,
+      tools: [LIST_SERVICES],
+    });
+
+    const results: SynapseToolResultBlock[] = [
+      {
+        type: "tool_result",
+        tool_use_id: "toolu_1",
+        content: '["web","worker"]',
+      },
+      {
+        type: "tool_result",
+        tool_use_id: "toolu_2",
+        content: "error: service not found",
+        is_error: true,
+      },
+    ];
+    const messages: SynapseMessage[] = [
+      { role: "user", content: "what is running?" },
+      { role: "assistant", content: step.content },
+      {
+        role: "user",
+        content: [...results, { type: "text", text: "keep it short" }],
+      },
+    ];
+
+    const second = makeFetch({ body: OK_BODY });
+    await client(second.fetchImpl).messages({
+      system: "",
+      messages,
+      maxTokens: 1024,
+      tools: [LIST_SERVICES],
+    });
+
+    const payload = JSON.parse(second.calls[0]!.init!.body as string);
+    expect(payload.messages).toEqual([
+      { role: "user", content: "what is running?" },
+      { role: "assistant", content: TOOL_USE_CONTENT },
+      { role: "user", content: [results[0]] },
+      { role: "user", content: [results[1]] },
+      { role: "user", content: [{ type: "text", text: "keep it short" }] },
+    ]);
+    // the caller's own transcript is left untouched
+    expect(messages[2]!.content).toHaveLength(3);
+  });
+
+  test("keeps blocks before a tool result in their own turn, in order", async () => {
+    const { fetchImpl, calls } = makeFetch({ body: OK_BODY });
+    const result: SynapseToolResultBlock = {
+      type: "tool_result",
+      tool_use_id: "toolu_1",
+      content: "ok",
+    };
+
+    await client(fetchImpl).messages({
+      system: "",
+      maxTokens: 10,
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "before" }, result],
+        },
+      ],
+    });
+
+    expect(JSON.parse(calls[0]!.init!.body as string).messages).toEqual([
+      { role: "user", content: [{ type: "text", text: "before" }] },
+      { role: "user", content: [result] },
+    ]);
   });
 });
 
