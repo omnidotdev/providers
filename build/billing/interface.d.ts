@@ -100,7 +100,11 @@ type CheckoutParams = {
     customerId?: string;
     metadata?: Record<string, string>;
     bundleSlug?: string;
-    /** Free trial duration in days (0 to disable, defaults to 14 in Aether) */
+    /**
+     * Ignored by Aether: a trial's length always comes from the product's
+     * catalog tier, and any value sent here is discarded. Kept so existing
+     * callers still type-check
+     */
     trialPeriodDays?: number;
 };
 /**
@@ -116,7 +120,11 @@ type CheckoutWithWorkspaceParams = {
     accessToken: string;
     /** Quantity for line items */
     quantity?: number;
-    /** Free trial duration in days (0 to disable, defaults to 14 in Aether) */
+    /**
+     * Ignored by Aether: a trial's length always comes from the product's
+     * catalog tier, and any value sent here is discarded. Kept so existing
+     * callers still type-check
+     */
     trialPeriodDays?: number;
     /** Upgrade existing workspace */
     workspaceId?: string;
