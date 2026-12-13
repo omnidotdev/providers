@@ -18,7 +18,11 @@ const createAuthzProvider = (config: AuthzProviderConfig): AuthzProvider => {
   return new WardenAuthzProvider({ ...config, apiUrl: config.apiUrl });
 };
 
-export { WARDEN_RELATIONS } from "./relations";
+export {
+  WARDEN_RELATIONS,
+  WARDEN_SHAREABLE_TYPES,
+  WARDEN_SHARE_RELATIONS,
+} from "./relations";
 export {
   OMNI_PLATFORM_ID,
   createStaffGate,
@@ -29,11 +33,24 @@ export { WardenAuthzProvider } from "./warden";
 export type {
   AuthzProvider,
   AuthzTuple,
+  GrantShareInput,
+  GrantShareResult,
+  ListSharesResult,
   PermissionCheck,
   PermissionCheckResult,
+  RevokeShareInput,
+  RevokeShareResult,
+  ShareFailure,
+  ShareGrant,
+  ShareTarget,
   TupleSyncResult,
 } from "./interface";
-export type { WardenRelation, WardenResourceType } from "./relations";
+export type {
+  WardenRelation,
+  WardenResourceType,
+  WardenShareRelation,
+  WardenShareableType,
+} from "./relations";
 export type {
   StaffCheckInput,
   StaffGate,

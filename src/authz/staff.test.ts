@@ -326,6 +326,7 @@ describe("createStaffGate (enforce)", () => {
         user: "user:u1",
         relation: "staff",
         object: "platform:omni",
+        context: { current_time: expect.any(String) },
       });
     } finally {
       globalThis.fetch = realFetch;

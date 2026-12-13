@@ -5,17 +5,48 @@ import { log } from "../util/log";
 import type {
   AuthzProvider,
   AuthzTuple,
+  GrantShareInput,
+  GrantShareResult,
+  ListSharesResult,
   PermissionCheck,
   PermissionCheckResult,
+  RevokeShareInput,
+  RevokeShareResult,
+  ShareFailure,
+  ShareGrant,
+  ShareTarget,
   TupleSyncResult,
 } from "./interface";
-import type { WardenRelation, WardenResourceType } from "./relations";
+import type {
+  WardenRelation,
+  WardenResourceType,
+  WardenShareRelation,
+} from "./relations";
 
 /** Request timeout in milliseconds */
 const REQUEST_TIMEOUT_MS = 5000;
 
 /** Default permission cache TTL: 2 minutes */
 const DEFAULT_CACHE_TTL_MS = 120_000;
+
+/**
+ * Check context carrying the current time, which the `time_based_access`
+ * condition needs: without it an expiring grant never matches
+ */
+const checkContext = () => ({ current_time: new Date().toISOString() });
+
+/** A grant as Warden's share routes return it */
+type WardenShareGrant = {
+  user: string;
+  relation: WardenShareRelation;
+  expiresAt: string | null;
+};
+
+const toShareGrant = (grant: WardenShareGrant): ShareGrant => ({
+  userId: grant.user.replace(/^user:/, ""),
+  relation: grant.relation,
+  expiresAt: grant.expiresAt,
+});
 
 type WardenAuthzProviderConfig = {
   /** Warden PDP API URL */
@@ -49,6 +80,8 @@ type WardenAuthzProviderConfig = {
  * - Circuit breaker (fail-closed for security)
  * - Direct, confirmed tuple writes/deletes to the PDP
  * - Batch permission checks
+ * - List objects ("Shared with you") and per-resource share helpers
+ * - Current time sent with every check, so expiring grants evaluate
  * - Structured JSON logging
  */
 class WardenAuthzProvider implements AuthzProvider {
@@ -114,6 +147,7 @@ class WardenAuthzProvider implements AuthzProvider {
             user: `user:${userId}`,
             relation: permission,
             object: `${resourceType}:${resourceId}`,
+            context: checkContext(),
           }),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
@@ -208,6 +242,7 @@ class WardenAuthzProvider implements AuthzProvider {
               user: `user:${check.userId}`,
               relation: check.permission,
               object: `${check.resourceType}:${check.resourceId}`,
+              context: checkContext(),
             })),
           }),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -252,6 +287,108 @@ class WardenAuthzProvider implements AuthzProvider {
       });
       throw err;
     }
+  }
+
+  async listObjects<T extends WardenResourceType>(
+    userId: string,
+    resourceType: T,
+    permission: WardenRelation<T>,
+    accessToken?: string,
+  ): Promise<string[]> {
+    const startTime = Date.now();
+
+    try {
+      const ids = await this.circuitBreaker.execute(async () => {
+        const response = await fetch(`${this.config.apiUrl}/list-objects`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...this.authHeaders(),
+            ...(!this.config.serviceKey &&
+              accessToken && { Authorization: `Bearer ${accessToken}` }),
+          },
+          body: JSON.stringify({
+            user: `user:${userId}`,
+            relation: permission,
+            type: resourceType,
+            context: checkContext(),
+          }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+
+        if (!response.ok) {
+          throw new Error(`AuthZ list objects failed: ${response.status}`);
+        }
+
+        const result = (await response.json()) as { ids: string[] };
+        return result.ids;
+      });
+
+      log("info", "authz", "list objects", {
+        userId,
+        resourceType,
+        permission,
+        count: ids.length,
+        durationMs: Date.now() - startTime,
+      });
+
+      return ids;
+    } catch (err) {
+      log("error", "authz", "list objects failed", {
+        userId,
+        resourceType,
+        permission,
+        durationMs: Date.now() - startTime,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    }
+  }
+
+  async grantShare(input: GrantShareInput): Promise<GrantShareResult> {
+    const expiresAt =
+      input.expiresAt instanceof Date
+        ? input.expiresAt.toISOString()
+        : (input.expiresAt ?? undefined);
+
+    const result = await this.shareRequest<{ grant: WardenShareGrant }>(
+      "POST",
+      input,
+      {
+        user: `user:${input.userId}`,
+        relation: input.relation,
+        ...(expiresAt && { expiresAt }),
+      },
+    );
+    if (!result.success) return result;
+
+    this.invalidateResourceFor(input);
+    return { success: true, grant: toShareGrant(result.body.grant) };
+  }
+
+  async revokeShare(input: RevokeShareInput): Promise<RevokeShareResult> {
+    const result = await this.shareRequest<{ revoked: number }>(
+      "DELETE",
+      input,
+      {
+        user: `user:${input.userId}`,
+        ...(input.relation && { relation: input.relation }),
+      },
+    );
+    if (!result.success) return result;
+
+    this.invalidateResourceFor(input);
+    return { success: true, revoked: result.body.revoked };
+  }
+
+  async listShares(input: ShareTarget): Promise<ListSharesResult> {
+    const result = await this.shareRequest<{ grants: WardenShareGrant[] }>(
+      "GET",
+      input,
+    );
+    if (!result.success) return result;
+
+    return { success: true, grants: result.body.grants.map(toShareGrant) };
   }
 
   async writeTuples(
@@ -304,6 +441,77 @@ class WardenAuthzProvider implements AuthzProvider {
       return { "X-Service-Key": this.config.serviceKey };
     }
     return {};
+  }
+
+  /**
+   * Drop the cached answers for one person on one resource after their grant
+   * changed. Other instances keep theirs until the cache TTL ends
+   */
+  private invalidateResourceFor(input: ShareTarget & { userId: string }) {
+    this.permissionCache.invalidate(
+      `${input.userId}:${input.resourceType}:${input.resourceId}:`,
+    );
+  }
+
+  /**
+   * Call a share route with the signed-in user's token (never the service
+   * key, which would skip Warden's admin check). A GET sends the object as a
+   * query parameter, the others send it in the body with `fields`
+   */
+  private async shareRequest<T>(
+    method: "GET" | "POST" | "DELETE",
+    target: ShareTarget,
+    fields?: Record<string, unknown>,
+  ): Promise<{ success: true; body: T } | ShareFailure> {
+    const object = `${target.resourceType}:${target.resourceId}`;
+    const operation = `share ${method.toLowerCase()}`;
+    const url =
+      method === "GET"
+        ? `${this.config.apiUrl}/shares?${new URLSearchParams({ object })}`
+        : `${this.config.apiUrl}/shares`;
+
+    try {
+      const response = await fetch(url, {
+        method,
+        headers: {
+          Authorization: `Bearer ${target.accessToken}`,
+          ...(method !== "GET" && { "Content-Type": "application/json" }),
+        },
+        ...(method !== "GET" && {
+          body: JSON.stringify({ object, ...fields }),
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+
+      const body = (await response.json().catch(() => null)) as
+        | (T & { message?: string })
+        | null;
+
+      if (!response.ok || !body) {
+        const error = body?.message ?? `Warden API returned ${response.status}`;
+        log("error", "authz", `${operation} failed`, {
+          resourceType: target.resourceType,
+          resourceId: target.resourceId,
+          status: response.status,
+          error,
+        });
+        return { success: false, status: response.status, error };
+      }
+
+      log("info", "authz", operation, {
+        resourceType: target.resourceType,
+        resourceId: target.resourceId,
+      });
+      return { success: true, body };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log("error", "authz", `${operation} failed`, {
+        resourceType: target.resourceType,
+        resourceId: target.resourceId,
+        error,
+      });
+      return { success: false, error };
+    }
   }
 
   private async syncDirect(

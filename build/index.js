@@ -81890,6 +81890,12 @@ function createOidcClient(config) {
 // src/authz/warden.ts
 var REQUEST_TIMEOUT_MS2 = 5000;
 var DEFAULT_CACHE_TTL_MS2 = 120000;
+var checkContext = () => ({ current_time: new Date().toISOString() });
+var toShareGrant = (grant) => ({
+  userId: grant.user.replace(/^user:/, ""),
+  relation: grant.relation,
+  expiresAt: grant.expiresAt
+});
 
 class WardenAuthzProvider {
   config;
@@ -81931,7 +81937,8 @@ class WardenAuthzProvider {
           body: JSON.stringify({
             user: `user:${userId}`,
             relation: permission,
-            object: `${resourceType}:${resourceId}`
+            object: `${resourceType}:${resourceId}`,
+            context: checkContext()
           }),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS2)
         });
@@ -81997,7 +82004,8 @@ class WardenAuthzProvider {
             checks: uncachedChecks.map(({ check }) => ({
               user: `user:${check.userId}`,
               relation: check.permission,
-              object: `${check.resourceType}:${check.resourceId}`
+              object: `${check.resourceType}:${check.resourceId}`,
+              context: checkContext()
             }))
           }),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS2)
@@ -82029,6 +82037,78 @@ class WardenAuthzProvider {
       });
       throw err;
     }
+  }
+  async listObjects(userId, resourceType, permission, accessToken) {
+    const startTime = Date.now();
+    try {
+      const ids = await this.circuitBreaker.execute(async () => {
+        const response = await fetch(`${this.config.apiUrl}/list-objects`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...this.authHeaders(),
+            ...!this.config.serviceKey && accessToken && { Authorization: `Bearer ${accessToken}` }
+          },
+          body: JSON.stringify({
+            user: `user:${userId}`,
+            relation: permission,
+            type: resourceType,
+            context: checkContext()
+          }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS2)
+        });
+        if (!response.ok) {
+          throw new Error(`AuthZ list objects failed: ${response.status}`);
+        }
+        const result = await response.json();
+        return result.ids;
+      });
+      log("info", "authz", "list objects", {
+        userId,
+        resourceType,
+        permission,
+        count: ids.length,
+        durationMs: Date.now() - startTime
+      });
+      return ids;
+    } catch (err) {
+      log("error", "authz", "list objects failed", {
+        userId,
+        resourceType,
+        permission,
+        durationMs: Date.now() - startTime,
+        error: err instanceof Error ? err.message : String(err)
+      });
+      throw err;
+    }
+  }
+  async grantShare(input) {
+    const expiresAt = input.expiresAt instanceof Date ? input.expiresAt.toISOString() : input.expiresAt ?? undefined;
+    const result = await this.shareRequest("POST", input, {
+      user: `user:${input.userId}`,
+      relation: input.relation,
+      ...expiresAt && { expiresAt }
+    });
+    if (!result.success)
+      return result;
+    this.invalidateResourceFor(input);
+    return { success: true, grant: toShareGrant(result.body.grant) };
+  }
+  async revokeShare(input) {
+    const result = await this.shareRequest("DELETE", input, {
+      user: `user:${input.userId}`,
+      ...input.relation && { relation: input.relation }
+    });
+    if (!result.success)
+      return result;
+    this.invalidateResourceFor(input);
+    return { success: true, revoked: result.body.revoked };
+  }
+  async listShares(input) {
+    const result = await this.shareRequest("GET", input);
+    if (!result.success)
+      return result;
+    return { success: true, grants: result.body.grants.map(toShareGrant) };
   }
   async writeTuples(tuples, accessToken) {
     if (tuples.length === 0)
@@ -82068,6 +82148,51 @@ class WardenAuthzProvider {
       return { "X-Service-Key": this.config.serviceKey };
     }
     return {};
+  }
+  invalidateResourceFor(input) {
+    this.permissionCache.invalidate(`${input.userId}:${input.resourceType}:${input.resourceId}:`);
+  }
+  async shareRequest(method, target, fields) {
+    const object = `${target.resourceType}:${target.resourceId}`;
+    const operation = `share ${method.toLowerCase()}`;
+    const url = method === "GET" ? `${this.config.apiUrl}/shares?${new URLSearchParams({ object })}` : `${this.config.apiUrl}/shares`;
+    try {
+      const response = await fetch(url, {
+        method,
+        headers: {
+          Authorization: `Bearer ${target.accessToken}`,
+          ...method !== "GET" && { "Content-Type": "application/json" }
+        },
+        ...method !== "GET" && {
+          body: JSON.stringify({ object, ...fields })
+        },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS2)
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body) {
+        const error = body?.message ?? `Warden API returned ${response.status}`;
+        log("error", "authz", `${operation} failed`, {
+          resourceType: target.resourceType,
+          resourceId: target.resourceId,
+          status: response.status,
+          error
+        });
+        return { success: false, status: response.status, error };
+      }
+      log("info", "authz", operation, {
+        resourceType: target.resourceType,
+        resourceId: target.resourceId
+      });
+      return { success: true, body };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log("error", "authz", `${operation} failed`, {
+        resourceType: target.resourceType,
+        resourceId: target.resourceId,
+        error
+      });
+      return { success: false, error };
+    }
   }
   async syncDirect(method, tuples, accessToken) {
     const operation = method === "POST" ? "write" : "delete";
@@ -82132,8 +82257,11 @@ var WARDEN_RELATIONS = {
   vortex_mcp_server: ["owner", "editor", "viewer"],
   profile: ["creator"],
   store: ["owner", "admin", "editor", "member"],
+  keystone_site: ["admin", "editor", "viewer"],
   platform: ["admin", "staff"]
 };
+var WARDEN_SHAREABLE_TYPES = ["keystone_site"];
+var WARDEN_SHARE_RELATIONS = ["admin", "editor", "viewer"];
 // src/authz/staff.ts
 var OMNI_PLATFORM_ID = "omni";
 var SHADOW_LOG_DEDUPE_MS = 10 * 60000;
@@ -84625,6 +84753,8 @@ export {
   TtlCache,
   UnleashFlagProvider,
   WARDEN_RELATIONS,
+  WARDEN_SHAREABLE_TYPES,
+  WARDEN_SHARE_RELATIONS,
   WardenAuthzProvider,
   accountCreditDisplay,
   buildResilientRequestHandler,
