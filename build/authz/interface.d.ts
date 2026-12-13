@@ -1,4 +1,4 @@
-import type { WardenRelation, WardenResourceType } from "./relations";
+import type { WardenRelation, WardenResourceType, WardenShareRelation, WardenShareableType } from "./relations";
 /**
  * Authorization tuple for relationship-based access control.
  */
@@ -38,6 +38,58 @@ type PermissionCheckResult = PermissionCheck & {
     allowed: boolean;
 };
 /**
+ * The resource a share call acts on, and the signed-in user acting. Warden
+ * checks that this user is `admin` on the resource, so share calls always
+ * carry the user's token, never the service key
+ */
+type ShareTarget = {
+    /** The signed-in user's Gatekeeper access token */
+    accessToken: string;
+    resourceType: WardenShareableType;
+    resourceId: string;
+};
+/** One person's direct grant on a shared resource */
+type ShareGrant = {
+    userId: string;
+    relation: WardenShareRelation;
+    /** When the grant stops applying (ISO 8601), or null when it never does */
+    expiresAt: string | null;
+};
+/**
+ * A share call Warden refused or could not answer. `status` is set when Warden
+ * answered (403: the user is not an admin of the resource; 400 or 422: the
+ * request was invalid) and absent when it was unreachable
+ */
+type ShareFailure = {
+    success: false;
+    status?: number;
+    error: string;
+};
+type GrantShareInput = ShareTarget & {
+    /** The person to share with (their Gatekeeper user id) */
+    userId: string;
+    relation: WardenShareRelation;
+    /** When the grant ends; omit or null for a grant that never ends */
+    expiresAt?: Date | string | null;
+};
+type RevokeShareInput = ShareTarget & {
+    userId: string;
+    /** Remove only this role; omit to remove every direct role the user holds */
+    relation?: WardenShareRelation;
+};
+type GrantShareResult = {
+    success: true;
+    grant: ShareGrant;
+} | ShareFailure;
+type RevokeShareResult = {
+    success: true;
+    revoked: number;
+} | ShareFailure;
+type ListSharesResult = {
+    success: true;
+    grants: ShareGrant[];
+} | ShareFailure;
+/**
  * Authorization provider interface.
  * Implementations check if a user has permission on a resource.
  */
@@ -58,6 +110,33 @@ interface AuthzProvider {
      * Reduces N+1 queries when checking permissions on multiple resources.
      */
     checkPermissionsBatch?(checks: PermissionCheck[], requestCache?: Map<string, boolean>): Promise<PermissionCheckResult[]>;
+    /**
+     * List the ids of the resources of a type a user holds a relation on
+     * (directly, through a share, or through their workspace), e.g. to build a
+     * "Shared with you" list. Throws when Warden cannot answer, so a caller
+     * never shows a partial list as complete. Warden caps the answer at 1000
+     * resources by default
+     * @param accessToken - The user's token, sent only when the provider has no
+     *   service key (a user may only list for itself)
+     */
+    listObjects?<T extends WardenResourceType>(userId: string, resourceType: T, permission: WardenRelation<T>, accessToken?: string): Promise<string[]>;
+    /**
+     * Give one person a role on one resource, replacing any direct role or
+     * expiry they held on it. Allowed only when the signed-in user is `admin` on
+     * the resource
+     */
+    grantShare?(input: GrantShareInput): Promise<GrantShareResult>;
+    /**
+     * Take a person's direct role (or every direct role) on a resource away.
+     * Workspace access is untouched. Allowed only for an `admin` of the resource
+     */
+    revokeShare?(input: RevokeShareInput): Promise<RevokeShareResult>;
+    /**
+     * List the people holding a direct grant on a resource (workspace members
+     * who inherit access are not listed). Allowed only for an `admin` of the
+     * resource
+     */
+    listShares?(input: ShareTarget): Promise<ListSharesResult>;
     /**
      * Write authorization tuples to the authz system.
      * Used after mutations to sync state.
@@ -81,4 +160,4 @@ interface AuthzProvider {
     /** Close the provider connection (if stateful) */
     close?(): Promise<void>;
 }
-export type { AuthzProvider, AuthzTuple, PermissionCheck, PermissionCheckResult, TupleSyncResult, };
+export type { AuthzProvider, AuthzTuple, GrantShareInput, GrantShareResult, ListSharesResult, PermissionCheck, PermissionCheckResult, RevokeShareInput, RevokeShareResult, ShareFailure, ShareGrant, ShareTarget, TupleSyncResult, };

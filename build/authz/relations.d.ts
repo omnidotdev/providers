@@ -27,8 +27,21 @@ export declare const WARDEN_RELATIONS: {
     readonly vortex_mcp_server: readonly ["owner", "editor", "viewer"];
     readonly profile: readonly ["creator"];
     readonly store: readonly ["owner", "admin", "editor", "member"];
+    readonly keystone_site: readonly ["admin", "editor", "viewer"];
     readonly platform: readonly ["admin", "staff"];
 };
+/**
+ * Resource types one person can be given a role on through Warden's share
+ * routes, without joining the workspace. Mirrors Warden's whitelist, which its
+ * contract test holds to this list
+ */
+export declare const WARDEN_SHAREABLE_TYPES: readonly ["keystone_site"];
+/** Roles a share can grant, strongest first */
+export declare const WARDEN_SHARE_RELATIONS: readonly ["admin", "editor", "viewer"];
+/** A resource type that can be shared with one person. */
+export type WardenShareableType = (typeof WARDEN_SHAREABLE_TYPES)[number];
+/** A role a share can grant. */
+export type WardenShareRelation = (typeof WARDEN_SHARE_RELATIONS)[number];
 /** A resource type that has user-assignable role relations in Warden. */
 export type WardenResourceType = keyof typeof WARDEN_RELATIONS;
 /**

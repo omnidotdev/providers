@@ -1,4 +1,4 @@
-import type { AuthzProvider, AuthzTuple, PermissionCheck, PermissionCheckResult, TupleSyncResult } from "./interface";
+import type { AuthzProvider, AuthzTuple, GrantShareInput, GrantShareResult, ListSharesResult, PermissionCheck, PermissionCheckResult, RevokeShareInput, RevokeShareResult, ShareTarget, TupleSyncResult } from "./interface";
 import type { WardenRelation, WardenResourceType } from "./relations";
 type WardenAuthzProviderConfig = {
     /** Warden PDP API URL */
@@ -31,6 +31,8 @@ type WardenAuthzProviderConfig = {
  * - Circuit breaker (fail-closed for security)
  * - Direct, confirmed tuple writes/deletes to the PDP
  * - Batch permission checks
+ * - List objects ("Shared with you") and per-resource share helpers
+ * - Current time sent with every check, so expiring grants evaluate
  * - Structured JSON logging
  */
 declare class WardenAuthzProvider implements AuthzProvider {
@@ -42,6 +44,10 @@ declare class WardenAuthzProvider implements AuthzProvider {
     });
     checkPermission<T extends WardenResourceType>(userId: string, resourceType: T, resourceId: string, permission: WardenRelation<T>, requestCache?: Map<string, boolean>): Promise<boolean>;
     checkPermissionsBatch(checks: PermissionCheck[], requestCache?: Map<string, boolean>): Promise<PermissionCheckResult[]>;
+    listObjects<T extends WardenResourceType>(userId: string, resourceType: T, permission: WardenRelation<T>, accessToken?: string): Promise<string[]>;
+    grantShare(input: GrantShareInput): Promise<GrantShareResult>;
+    revokeShare(input: RevokeShareInput): Promise<RevokeShareResult>;
+    listShares(input: ShareTarget): Promise<ListSharesResult>;
     writeTuples(tuples: AuthzTuple[], accessToken?: string): Promise<TupleSyncResult>;
     deleteTuples(tuples: AuthzTuple[], accessToken?: string): Promise<TupleSyncResult>;
     invalidateCache(pattern: string): void;
@@ -52,6 +58,17 @@ declare class WardenAuthzProvider implements AuthzProvider {
     }>;
     close(): Promise<void>;
     private authHeaders;
+    /**
+     * Drop the cached answers for one person on one resource after their grant
+     * changed. Other instances keep theirs until the cache TTL ends
+     */
+    private invalidateResourceFor;
+    /**
+     * Call a share route with the signed-in user's token (never the service
+     * key, which would skip Warden's admin check). A GET sends the object as a
+     * query parameter, the others send it in the body with `fields`
+     */
+    private shareRequest;
     private syncDirect;
 }
 export type { WardenAuthzProviderConfig };

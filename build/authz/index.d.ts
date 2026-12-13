@@ -8,11 +8,11 @@ type AuthzProviderConfig = WardenAuthzProviderConfig;
  * @throws When required config is missing
  */
 declare const createAuthzProvider: (config: AuthzProviderConfig) => AuthzProvider;
-export { WARDEN_RELATIONS } from "./relations";
+export { WARDEN_RELATIONS, WARDEN_SHAREABLE_TYPES, WARDEN_SHARE_RELATIONS, } from "./relations";
 export { OMNI_PLATFORM_ID, createStaffGate, staffGateModeFromEnv, } from "./staff";
 export { WardenAuthzProvider } from "./warden";
-export type { AuthzProvider, AuthzTuple, PermissionCheck, PermissionCheckResult, TupleSyncResult, } from "./interface";
-export type { WardenRelation, WardenResourceType } from "./relations";
+export type { AuthzProvider, AuthzTuple, GrantShareInput, GrantShareResult, ListSharesResult, PermissionCheck, PermissionCheckResult, RevokeShareInput, RevokeShareResult, ShareFailure, ShareGrant, ShareTarget, TupleSyncResult, } from "./interface";
+export type { WardenRelation, WardenResourceType, WardenShareRelation, WardenShareableType, } from "./relations";
 export type { StaffCheckInput, StaffGate, StaffGateConfig, StaffGateMode, StaffLevel, } from "./staff";
 export type { WardenAuthzProviderConfig } from "./warden";
 export type { AuthzProviderConfig };
