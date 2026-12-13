@@ -4,7 +4,7 @@
  * A thin, swappable client with a configurable failure stance. With no `url`,
  * moderation is a noop that allows everything (a service with no provider
  * cannot block content). When configured, text is checked against the Say Less
- * `/check` endpoint.
+ * `/check` endpoint, presenting `apiKey` (when set) in the `x-api-key` header.
  *
  * On a provider error, timeout, non-200, or unreadable reply the client fails
  * OPEN (allow) by default, so an outage never blocks legitimate input.
@@ -29,6 +29,11 @@ export interface ModerationResult {
 export interface ModeratorConfig {
   /** Say Less base URL. Absent disables moderation (allow all). */
   url?: string;
+  /**
+   * Say Less API key, sent in the `x-api-key` header. Absent sends no key,
+   * which Say Less refuses once it requires keys.
+   */
+  apiKey?: string;
   /**
    * Failure stance. `false` (default) allows content on any provider
    * error/timeout/non-200; `true` flags it. Use `true` on public-serve paths.
@@ -61,6 +66,7 @@ const parseFlagged = (payload: unknown): boolean | undefined => {
 /** Create a moderation client bound to a provider URL and failure stance. */
 export const createModerator = (config?: ModeratorConfig): Moderator => {
   const url = config?.url;
+  const apiKey = config?.apiKey;
   const failClosed = config?.failClosed ?? false;
   const timeoutMs = config?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const fetchImpl = config?.fetchImpl ?? fetch;
@@ -79,7 +85,10 @@ export const createModerator = (config?: ModeratorConfig): Moderator => {
       try {
         const response = await fetchImpl(`${url}/check`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(apiKey ? { "x-api-key": apiKey } : {}),
+          },
           body: JSON.stringify({ text }),
           signal: AbortSignal.timeout(timeoutMs),
         });

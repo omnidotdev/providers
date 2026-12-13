@@ -56,6 +56,42 @@ describe("createModerator", () => {
     expect(await mod.moderateText("fine")).toEqual({ flagged: false });
   });
 
+  test("sends the API key in x-api-key when configured", async () => {
+    let headers: Record<string, string> | undefined;
+    const mod = createModerator({
+      url: "http://say-less",
+      apiKey: "sl_test_key",
+      fetchImpl: (async (_url: string, init?: RequestInit) => {
+        headers = init?.headers as Record<string, string>;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ result: { flagged: false } }),
+        };
+      }) as unknown as typeof fetch,
+    });
+    expect(await mod.moderateText("fine")).toEqual({ flagged: false });
+    expect(headers?.["x-api-key"]).toBe("sl_test_key");
+  });
+
+  test("sends no x-api-key header without an API key", async () => {
+    let headers: Record<string, string> | undefined;
+    const mod = createModerator({
+      url: "http://say-less",
+      fetchImpl: (async (_url: string, init?: RequestInit) => {
+        headers = init?.headers as Record<string, string>;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ result: { flagged: false } }),
+        };
+      }) as unknown as typeof fetch,
+    });
+    await mod.moderateText("fine");
+    expect(headers).toBeDefined();
+    expect(headers?.["x-api-key"]).toBeUndefined();
+  });
+
   test("fails OPEN by default on a non-200 response", async () => {
     const mod = createModerator({
       url: "http://say-less",
