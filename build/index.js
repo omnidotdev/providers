@@ -84193,6 +84193,7 @@ var parseFlagged = (payload) => {
 };
 var createModerator = (config) => {
   const url = config?.url;
+  const apiKey = config?.apiKey;
   const failClosed = config?.failClosed ?? false;
   const timeoutMs = config?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const fetchImpl = config?.fetchImpl ?? fetch;
@@ -84207,7 +84208,10 @@ var createModerator = (config) => {
       try {
         const response = await fetchImpl(`${url}/check`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...apiKey ? { "x-api-key": apiKey } : {}
+          },
           body: JSON.stringify({ text }),
           signal: AbortSignal.timeout(timeoutMs)
         });
