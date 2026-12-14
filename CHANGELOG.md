@@ -1,5 +1,13 @@
 # @omnidotdev/providers
 
+## 0.29.0
+
+### Minor Changes
+
+- [#191](https://github.com/omnidotdev/providers/pull/191) [`5c38473`](https://github.com/omnidotdev/providers/commit/5c38473e37d4e534d0229abf8a67d103c350ca5e) Thanks [@coopbri](https://github.com/coopbri)! - `createModerator` takes an optional `apiKey`, sent to Say Less in the `x-api-key` header. Say Less is moving to required API keys, so a service that moderates text should pass its key (`SAY_LESS_API_KEY`) before keyless requests are turned off
+
+- [#193](https://github.com/omnidotdev/providers/pull/193) [`3a355fd`](https://github.com/omnidotdev/providers/commit/3a355fdb354690c859909637ae614789bdd944d2) Thanks [@coopbri](https://github.com/coopbri)! - Share calls can name the signed-in user instead of forwarding their token: pass `actingUserId` and the Warden provider sends it with its service key, and Warden still checks that user is an admin. A token minted for a product's own API was refused by Warden, so sharing never loaded
+
 ## 0.28.0
 
 ### Minor Changes
