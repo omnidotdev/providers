@@ -39,15 +39,24 @@ type PermissionCheckResult = PermissionCheck & {
 };
 /**
  * The resource a share call acts on, and the signed-in user acting. Warden
- * checks that this user is `admin` on the resource, so share calls always
- * carry the user's token, never the service key
+ * checks that this user is `admin` on the resource either way: name the user
+ * the product has already verified (`actingUserId`, sent with the provider's
+ * service key), or forward a token Warden itself accepts (`accessToken`). A
+ * token minted for the product's own API is not one Warden accepts, so a
+ * product with a service key names the user
  */
 type ShareTarget = {
-    /** The signed-in user's Gatekeeper access token */
-    accessToken: string;
     resourceType: WardenShareableType;
     resourceId: string;
-};
+} & ({
+    /** The signed-in user's id (their Gatekeeper `sub`) */
+    actingUserId: string;
+    accessToken?: never;
+} | {
+    /** A Gatekeeper access token Warden accepts, for the signed-in user */
+    accessToken: string;
+    actingUserId?: never;
+});
 /** One person's direct grant on a shared resource */
 type ShareGrant = {
     userId: string;

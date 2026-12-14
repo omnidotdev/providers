@@ -410,6 +410,35 @@ describe("listShares", () => {
     expect(calls[0].headers["x-service-key"]).toBeUndefined();
   });
 
+  it("acts for a verified user with the service key, sending no token", async () => {
+    respond = () => json({ grants: [] });
+
+    const result = await serviceProvider().listShares({
+      actingUserId: "u1",
+      resourceType: "keystone_site",
+      resourceId: "site-1",
+    });
+
+    expect(result).toEqual({ success: true, grants: [] });
+    expect(calls[0]).toMatchObject({
+      url: `${API}/shares?object=keystone_site%3Asite-1`,
+      method: "GET",
+      headers: { "x-service-key": "service-key", "x-acting-user": "u1" },
+    });
+    expect(calls[0].headers.authorization).toBeUndefined();
+  });
+
+  it("refuses to act for a user without a service key, calling nothing", async () => {
+    const result = await keylessProvider().listShares({
+      actingUserId: "u1",
+      resourceType: "keystone_site",
+      resourceId: "site-1",
+    });
+
+    expect(result).toMatchObject({ success: false });
+    expect(calls).toHaveLength(0);
+  });
+
   it("reports a refusal with its status", async () => {
     respond = () => json({ error: "Forbidden", message: "Not an admin" }, 403);
 
