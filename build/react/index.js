@@ -153,6 +153,25 @@ var ManageTeamLink = ({
     children: children ?? "Manage team in Omni"
   });
 };
+// src/react/returnPath.ts
+var RETURN_PATH_PARAM = "redirect";
+var safeReturnPath = (value) => {
+  if (typeof value !== "string" || value.length > 2048)
+    return null;
+  if (!value.startsWith("/"))
+    return null;
+  if (value.includes("//") || value.includes("\\"))
+    return null;
+  if (/[\u0000-\u001f\u007f]/.test(value))
+    return null;
+  if (/^\/[a-z][a-z0-9+.-]*:/i.test(value))
+    return null;
+  return value;
+};
+var validateReturnSearch = (search) => {
+  const redirect = safeReturnPath(search[RETURN_PATH_PARAM]);
+  return redirect ? { redirect } : {};
+};
 // src/react/SessionRecoveryNotice.tsx
 import { jsx as jsx4, jsxs as jsxs2 } from "react/jsx-runtime";
 var SessionRecoveryNotice = ({
@@ -768,6 +787,7 @@ export {
   EventsProvider,
   ManageTeamLink,
   WorkspaceProvider as OrganizationProvider,
+  RETURN_PATH_PARAM,
   SessionRecoveryNotice,
   WorkspaceProvider,
   accountUrl,
@@ -780,6 +800,7 @@ export {
   hubManageUrl,
   hubPlanUrl,
   otherRememberedAccounts,
+  safeReturnPath,
   startSignInOnce,
   useCreateWorkspace,
   useEvents,
@@ -788,5 +809,6 @@ export {
   useRememberedAccounts,
   useSessionRefresh,
   useWorkspace,
+  validateReturnSearch,
   workspacesUrl
 };
