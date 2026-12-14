@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.30.0
+
+### Minor Changes
+
+- [#194](https://github.com/omnidotdev/providers/pull/194) [`96ad846`](https://github.com/omnidotdev/providers/commit/96ad8460772a82839654b29cb577530f0c207517) Thanks [@coopbri](https://github.com/coopbri)! - Add `safeReturnPath`, `validateReturnSearch`, and `RETURN_PATH_PARAM` to `@omnidotdev/providers/react` so every app can send a signed-out visitor back to the page they asked for after sign-in (`?redirect=/path`), honoring only same-origin paths.
+
 ## 0.29.0
 
 ### Minor Changes
