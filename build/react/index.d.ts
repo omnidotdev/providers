@@ -2,6 +2,7 @@ export { AccountCreditNotice, type AccountCreditNoticeProps, } from "./AccountCr
 export { type HubCreditsParams, type HubInvoicesParams, type HubLinkOptions, type HubManageParams, type HubPlanInterval, type HubPlanParams, accountUrl, hubCreditsUrl, hubInvoicesUrl, hubManageUrl, hubPlanUrl, workspacesUrl, } from "./accountUrl";
 export { EventsProvider, useEvents } from "./EventsProvider";
 export { ManageTeamLink, type ManageTeamLinkProps, gatekeeperOrgManageUrl, } from "./ManageTeamLink";
+export { RETURN_PATH_PARAM, safeReturnPath, validateReturnSearch, } from "./returnPath";
 export { SessionRecoveryNotice, type SessionRecoveryNoticeProps, } from "./SessionRecoveryNotice";
 export { startSignInOnce } from "./sessionRecovery";
 export { type CreateWorkspaceFlowParams, type CreateWorkspaceStatus, type NamespaceAvailability, type UseCreateWorkspaceOptions, type UseCreateWorkspaceResult, createWorkspaceFlow, useCreateWorkspace, } from "./useCreateWorkspace";
