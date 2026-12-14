@@ -82152,15 +82152,34 @@ class WardenAuthzProvider {
   invalidateResourceFor(input) {
     this.permissionCache.invalidate(`${input.userId}:${input.resourceType}:${input.resourceId}:`);
   }
+  shareAuth(target) {
+    if (target.actingUserId) {
+      return this.config.serviceKey ? {
+        "X-Service-Key": this.config.serviceKey,
+        "X-Acting-User": target.actingUserId
+      } : null;
+    }
+    return target.accessToken ? { Authorization: `Bearer ${target.accessToken}` } : null;
+  }
   async shareRequest(method, target, fields) {
     const object = `${target.resourceType}:${target.resourceId}`;
     const operation = `share ${method.toLowerCase()}`;
     const url = method === "GET" ? `${this.config.apiUrl}/shares?${new URLSearchParams({ object })}` : `${this.config.apiUrl}/shares`;
+    const auth = this.shareAuth(target);
+    if (!auth) {
+      const error = target.actingUserId ? "Acting for a user needs the provider's service key" : "A share call needs the user it acts for";
+      log("error", "authz", `${operation} failed`, {
+        resourceType: target.resourceType,
+        resourceId: target.resourceId,
+        error
+      });
+      return { success: false, error };
+    }
     try {
       const response = await fetch(url, {
         method,
         headers: {
-          Authorization: `Bearer ${target.accessToken}`,
+          ...auth,
           ...method !== "GET" && { "Content-Type": "application/json" }
         },
         ...method !== "GET" && {

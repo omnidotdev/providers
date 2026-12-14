@@ -64,9 +64,15 @@ declare class WardenAuthzProvider implements AuthzProvider {
      */
     private invalidateResourceFor;
     /**
-     * Call a share route with the signed-in user's token (never the service
-     * key, which would skip Warden's admin check). A GET sends the object as a
-     * query parameter, the others send it in the body with `fields`
+     * How a share call names the signed-in user, so Warden checks their admin
+     * role: the service key plus the user the product verified, or the user's
+     * own token. Never the service key alone, which would skip that check
+     */
+    private shareAuth;
+    /**
+     * Call a share route as the signed-in user (see `shareAuth`). A GET sends
+     * the object as a query parameter, the others send it in the body with
+     * `fields`
      */
     private shareRequest;
     private syncDirect;
