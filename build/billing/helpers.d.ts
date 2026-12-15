@@ -1,4 +1,27 @@
 import type { EntitlementsResponse } from "./interface";
+/**
+ * The plan tier an entitlements response grants, as one of the product's own
+ * tiers. Anything else (no entitlements, a billing outage, a tier this product
+ * does not know) reads as `fallback`, so a garbled value can never unlock a
+ * paid tier
+ *
+ * @param entitlements - Entitlements response from the billing provider
+ * @param options.tiers - The product's tiers, as the omni-api catalog names them
+ * @param options.fallback - The tier to assume, usually "free"
+ * @param options.productId - Catalog product id, to prefer a `<productId>:tier` entitlement
+ * @example
+ * ```ts
+ * const tier = tierFromEntitlements(await billing.getEntitlements(...), {
+ *   tiers: ["free", "pro", "team"],
+ *   fallback: "free",
+ * });
+ * ```
+ */
+declare const tierFromEntitlements: <Tier extends string>(entitlements: EntitlementsResponse | null | undefined, { tiers, fallback, productId, }: {
+    tiers: readonly Tier[];
+    fallback: Tier;
+    productId?: string;
+}) => Tier;
 declare const isWithinLimit: (entitlements: EntitlementsResponse | null, featureKey: string, currentCount: number, defaultLimits?: Record<string, Record<string, number>>) => boolean;
 /**
  * Retail US cents per credit: the one fleet definition of the credit unit.
@@ -33,4 +56,4 @@ declare const DEFAULT_CREDIT_COGS_MARKUP = 2;
  * @returns Billable credits (a non-negative integer)
  */
 declare const creditsFromCostCents: (costCents: number, markup?: number) => number;
-export { CENTS_PER_CREDIT, DEFAULT_CREDIT_COGS_MARKUP, creditsFromCostCents, isWithinLimit, };
+export { CENTS_PER_CREDIT, DEFAULT_CREDIT_COGS_MARKUP, creditsFromCostCents, isWithinLimit, tierFromEntitlements, };

@@ -64,6 +64,7 @@ export {
   DEFAULT_CREDIT_COGS_MARKUP,
   creditsFromCostCents,
   isWithinLimit,
+  tierFromEntitlements,
 } from "./helpers";
 export { NoopBillingProvider } from "./noop";
 export {

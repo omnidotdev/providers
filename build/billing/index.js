@@ -621,6 +621,23 @@ var parseLimit = (value) => {
     return -1;
   return parseLimit(Number(normalized));
 };
+var tierValue = (entitlements, productId) => {
+  const keys = productId ? [`${productId}:tier`, "tier"] : ["tier"];
+  for (const key of keys) {
+    const value = entitlements?.entitlements.find((e) => e.featureKey === key)?.value;
+    if (typeof value === "string" && value.trim())
+      return value.trim();
+  }
+  return null;
+};
+var tierFromEntitlements = (entitlements, {
+  tiers,
+  fallback,
+  productId
+}) => {
+  const value = tierValue(entitlements, productId)?.toLowerCase();
+  return tiers.find((tier) => tier === value) ?? fallback;
+};
 var isWithinLimit = (entitlements, featureKey, currentCount, defaultLimits) => {
   if (!entitlements) {
     const freeLimit = defaultLimits?.[featureKey]?.free;
@@ -634,8 +651,7 @@ var isWithinLimit = (entitlements, featureKey, currentCount, defaultLimits) => {
     return explicit === -1 || currentCount < explicit;
   }
   if (defaultLimits) {
-    const tierEntitlement = entitlements.entitlements.find((e) => e.featureKey === "tier");
-    const tier = typeof tierEntitlement?.value === "string" ? tierEntitlement.value : "free";
+    const tier = tierValue(entitlements) ?? "free";
     const limit = defaultLimits[featureKey]?.[tier];
     if (limit === undefined || limit === -1)
       return true;
@@ -843,6 +859,7 @@ export {
   isWithinLimit,
   probeWriteScope,
   safePaymentWrite,
+  tierFromEntitlements,
   usdFromCredits,
   utcDayKey
 };
