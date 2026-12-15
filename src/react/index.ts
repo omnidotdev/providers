@@ -14,6 +14,7 @@ export {
   hubInvoicesUrl,
   hubManageUrl,
   hubPlanUrl,
+  hubPrivacyUrl,
   workspacesUrl,
 } from "./accountUrl";
 export { EventsProvider, useEvents } from "./EventsProvider";

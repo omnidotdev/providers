@@ -29,6 +29,55 @@ const parseLimit = (value: EntitlementValue | undefined): number | null => {
   return parseLimit(Number(normalized));
 };
 
+/**
+ * The raw tier an entitlements response grants: the product-scoped
+ * `<productId>:tier` entitlement when there is one, else the plain `tier`.
+ * Null when neither carries a string
+ */
+const tierValue = (
+  entitlements: EntitlementsResponse | null | undefined,
+  productId?: string,
+): string | null => {
+  const keys = productId ? [`${productId}:tier`, "tier"] : ["tier"];
+  for (const key of keys) {
+    const value = entitlements?.entitlements.find(
+      (e) => e.featureKey === key,
+    )?.value;
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return null;
+};
+
+/**
+ * The plan tier an entitlements response grants, as one of the product's own
+ * tiers. Anything else (no entitlements, a billing outage, a tier this product
+ * does not know) reads as `fallback`, so a garbled value can never unlock a
+ * paid tier
+ *
+ * @param entitlements - Entitlements response from the billing provider
+ * @param options.tiers - The product's tiers, as the omni-api catalog names them
+ * @param options.fallback - The tier to assume, usually "free"
+ * @param options.productId - Catalog product id, to prefer a `<productId>:tier` entitlement
+ * @example
+ * ```ts
+ * const tier = tierFromEntitlements(await billing.getEntitlements(...), {
+ *   tiers: ["free", "pro", "team"],
+ *   fallback: "free",
+ * });
+ * ```
+ */
+const tierFromEntitlements = <Tier extends string>(
+  entitlements: EntitlementsResponse | null | undefined,
+  {
+    tiers,
+    fallback,
+    productId,
+  }: { tiers: readonly Tier[]; fallback: Tier; productId?: string },
+): Tier => {
+  const value = tierValue(entitlements, productId)?.toLowerCase();
+  return tiers.find((tier) => tier === value) ?? fallback;
+};
+
 const isWithinLimit = (
   entitlements: EntitlementsResponse | null,
   featureKey: string,
@@ -57,13 +106,7 @@ const isWithinLimit = (
 
   // No specific entitlement found — look up tier-based default
   if (defaultLimits) {
-    const tierEntitlement = entitlements.entitlements.find(
-      (e) => e.featureKey === "tier",
-    );
-    const tier =
-      typeof tierEntitlement?.value === "string"
-        ? tierEntitlement.value
-        : "free";
+    const tier = tierValue(entitlements) ?? "free";
     const limit = defaultLimits[featureKey]?.[tier];
 
     if (limit === undefined || limit === -1) return true;
@@ -121,4 +164,5 @@ export {
   DEFAULT_CREDIT_COGS_MARKUP,
   creditsFromCostCents,
   isWithinLimit,
+  tierFromEntitlements,
 };

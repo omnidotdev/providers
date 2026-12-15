@@ -80,6 +80,7 @@ var withLoginHint = (url, loginHint) => {
 };
 var accountUrl = (accountBaseUrl, { loginHint } = {}) => withLoginHint(accountBaseUrl ? accountBaseUrl.replace(/\/+$/, "") : "", loginHint);
 var workspacesUrl = (accountBaseUrl, { loginHint } = {}) => withLoginHint(accountBaseUrl ? `${accountBaseUrl.replace(/\/+$/, "")}/workspaces` : "", loginHint);
+var hubPrivacyUrl = (accountBaseUrl, { loginHint } = {}) => withLoginHint(accountBaseUrl ? `${accountBaseUrl.replace(/\/+$/, "")}/settings/privacy` : "", loginHint);
 var hubBillingUrl = (accountBaseUrl, params) => {
   const base = accountUrl(accountBaseUrl);
   if (!base)
@@ -799,6 +800,7 @@ export {
   hubInvoicesUrl,
   hubManageUrl,
   hubPlanUrl,
+  hubPrivacyUrl,
   otherRememberedAccounts,
   safeReturnPath,
   startSignInOnce,

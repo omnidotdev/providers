@@ -104,6 +104,10 @@
       "import": "./build/legal/index.js",
       "types": "./build/legal/index.d.ts"
     },
+    "./seo": {
+      "import": "./build/seo/index.js",
+      "types": "./build/seo/index.d.ts"
+    },
     "./media": {
       "import": "./build/media/index.js",
       "types": "./build/media/index.d.ts"

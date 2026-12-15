@@ -178,6 +178,14 @@ const entries = [
     external: [] as string[],
   },
   {
+    entrypoint: "./src/seo/index.ts",
+    outdir: "./build/seo",
+    // Pure string builders and web-standard Response handlers; safe in both
+    // browser and server consumers
+    target: "browser" as const,
+    external: [] as string[],
+  },
+  {
     entrypoint: "./src/media/index.ts",
     outdir: "./build/media",
     // Pure TS constants and validation; safe in both browser and server
