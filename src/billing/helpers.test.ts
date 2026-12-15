@@ -4,6 +4,7 @@ import {
   DEFAULT_CREDIT_COGS_MARKUP,
   creditsFromCostCents,
   isWithinLimit,
+  tierFromEntitlements,
 } from "./helpers";
 
 import type { EntitlementValue, EntitlementsResponse } from "./interface";
@@ -99,5 +100,43 @@ describe("creditsFromCostCents", () => {
 
   it("charges zero when the markup is non-positive", () => {
     expect(creditsFromCostCents(5, 0)).toBe(0);
+  });
+});
+
+describe("tierFromEntitlements", () => {
+  const options = {
+    tiers: ["free", "pro", "team"] as const,
+    fallback: "free" as const,
+  };
+
+  it("reads the granted tier", () => {
+    expect(tierFromEntitlements(plan({ tier: "pro" }), options)).toBe("pro");
+    expect(tierFromEntitlements(plan({ tier: " Team " }), options)).toBe(
+      "team",
+    );
+  });
+
+  it("prefers a product-scoped tier when asked", () => {
+    expect(
+      tierFromEntitlements(plan({ tier: "pro", "blink:tier": "team" }), {
+        ...options,
+        productId: "blink",
+      }),
+    ).toBe("team");
+    expect(
+      tierFromEntitlements(plan({ tier: "pro" }), {
+        ...options,
+        productId: "blink",
+      }),
+    ).toBe("pro");
+  });
+
+  it("falls back for no entitlements, an unknown tier, or a non-string", () => {
+    expect(tierFromEntitlements(null, options)).toBe("free");
+    expect(tierFromEntitlements(plan({}), options)).toBe("free");
+    expect(tierFromEntitlements(plan({ tier: "enterprise" }), options)).toBe(
+      "free",
+    );
+    expect(tierFromEntitlements(plan({ tier: 1 }), options)).toBe("free");
   });
 });

@@ -6,6 +6,7 @@ import {
   hubInvoicesUrl,
   hubManageUrl,
   hubPlanUrl,
+  hubPrivacyUrl,
   workspacesUrl,
 } from "./accountUrl";
 
@@ -195,5 +196,23 @@ describe("login_hint on hub links", () => {
         "login_hint",
       ),
     ).toBe(false);
+  });
+});
+
+describe("hubPrivacyUrl", () => {
+  it("points at the hub's privacy settings", () => {
+    expect(hubPrivacyUrl("https://account.omni.dev/")).toBe(
+      "https://account.omni.dev/settings/privacy",
+    );
+  });
+
+  it("opens as the linking app's account", () => {
+    expect(
+      hubPrivacyUrl("https://account.omni.dev", { loginHint: "sub_1" }),
+    ).toBe("https://account.omni.dev/settings/privacy?login_hint=sub_1");
+  });
+
+  it("returns an empty string when no base is configured", () => {
+    expect(hubPrivacyUrl(undefined)).toBe("");
   });
 });

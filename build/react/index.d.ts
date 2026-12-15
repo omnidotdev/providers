@@ -1,5 +1,5 @@
 export { AccountCreditNotice, type AccountCreditNoticeProps, } from "./AccountCreditNotice";
-export { type HubCreditsParams, type HubInvoicesParams, type HubLinkOptions, type HubManageParams, type HubPlanInterval, type HubPlanParams, accountUrl, hubCreditsUrl, hubInvoicesUrl, hubManageUrl, hubPlanUrl, workspacesUrl, } from "./accountUrl";
+export { type HubCreditsParams, type HubInvoicesParams, type HubLinkOptions, type HubManageParams, type HubPlanInterval, type HubPlanParams, accountUrl, hubCreditsUrl, hubInvoicesUrl, hubManageUrl, hubPlanUrl, hubPrivacyUrl, workspacesUrl, } from "./accountUrl";
 export { EventsProvider, useEvents } from "./EventsProvider";
 export { ManageTeamLink, type ManageTeamLinkProps, gatekeeperOrgManageUrl, } from "./ManageTeamLink";
 export { RETURN_PATH_PARAM, safeReturnPath, validateReturnSearch, } from "./returnPath";

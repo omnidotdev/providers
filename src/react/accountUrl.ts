@@ -57,6 +57,28 @@ export const workspacesUrl = (
     loginHint,
   );
 
+/**
+ * Canonical privacy settings URL on the account hub
+ * (`${accountBaseUrl}/settings/privacy`).
+ *
+ * Downloading data and deleting an account are identity concerns owned by
+ * ONE surface: the hub's privacy settings, where one download covers every
+ * Omni product and one deletion closes the account everywhere. Products link
+ * here for "Download your data" and "Delete account" instead of building
+ * their own, so the flow and its legal copy live in one place. Returns an
+ * empty string when no base is configured, mirroring {@link accountUrl}
+ */
+export const hubPrivacyUrl = (
+  accountBaseUrl: string | undefined,
+  { loginHint }: HubLinkOptions = {},
+): string =>
+  withLoginHint(
+    accountBaseUrl
+      ? `${accountBaseUrl.replace(/\/+$/, "")}/settings/privacy`
+      : "",
+    loginHint,
+  );
+
 /** Billing interval a hub plan purchase is for */
 export type HubPlanInterval = "month" | "year";
 
