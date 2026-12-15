@@ -24,8 +24,12 @@ export interface SitemapFeedPage {
 }
 /** What a sitemap lists */
 export interface SitemapSource {
-    /** The site's origin, e.g. `https://blink.omni.dev` */
-    origin: string;
+    /**
+     * The site's canonical origin, e.g. `https://blink.omni.dev`. When it is
+     * unset (an app whose base URL comes from an env that is missing), the
+     * handler uses the origin the request came in on
+     */
+    origin?: string;
     /**
      * The site's own public pages (landing, pricing, demo), as root-relative
      * paths or absolute URLs. Listed on the first sitemap page, without a
@@ -74,16 +78,19 @@ export declare const parseSitemapPage: (value: string | null, maxPage?: number) 
  * The sitemap for a request: a single `<urlset>` while every page fits in
  * one, else a `<sitemapindex>` of the feed's pages at the top level. The
  * site's own paths are listed on the first page
- * @param source - What the site lists
+ * @param source - What the site lists, with its origin resolved
  * @param page - The requested page, or null for the top level
  */
-export declare const renderSitemap: (source: SitemapSource, page: number | null) => Promise<SitemapResult>;
+export declare const renderSitemap: (source: SitemapSource & {
+    origin: string;
+}, page: number | null) => Promise<SitemapResult>;
 /** A sitemap result as the HTTP response crawlers expect */
 export declare const sitemapResponse: (result: SitemapResult) => Response;
 /**
  * The `GET /sitemap.xml` handler: the top-level sitemap, or one page of it
  * at `/sitemap.xml?page=<n>`. Static paths are checked here, so a typo fails
- * the route's first test rather than a crawl
+ * the route's first test rather than a crawl. Without an `origin`, URLs are
+ * built from the origin the request came in on
  * @example
  * ```ts
  * const sitemap = createSitemapHandler({ origin: app.url, paths: ["/", "/pricing"] });

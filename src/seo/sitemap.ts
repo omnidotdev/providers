@@ -32,8 +32,12 @@ export interface SitemapFeedPage {
 
 /** What a sitemap lists */
 export interface SitemapSource {
-  /** The site's origin, e.g. `https://blink.omni.dev` */
-  origin: string;
+  /**
+   * The site's canonical origin, e.g. `https://blink.omni.dev`. When it is
+   * unset (an app whose base URL comes from an env that is missing), the
+   * handler uses the origin the request came in on
+   */
+  origin?: string;
   /**
    * The site's own public pages (landing, pricing, demo), as root-relative
    * paths or absolute URLs. Listed on the first sitemap page, without a
@@ -127,6 +131,9 @@ export const buildSitemapIndex = (locs: string[]): string =>
 
 const trimOrigin = (origin: string): string => origin.replace(/\/+$/, "");
 
+/** Stands in for an origin known only per request, to check paths up front */
+const PLACEHOLDER_ORIGIN = "https://origin.invalid";
+
 /** A sitemap page's own URL, as a sitemap index lists it */
 export const sitemapPageUrl = (origin: string, page: number): string =>
   `${trimOrigin(origin)}/sitemap.xml?page=${page}`;
@@ -163,25 +170,25 @@ const resolvePath = (origin: string, path: string): string => {
   return path === "/" ? trimOrigin(origin) : `${trimOrigin(origin)}${path}`;
 };
 
-const staticUrls = ({ origin, paths = [] }: SitemapSource): SitemapUrl[] =>
+const staticUrls = (origin: string, paths: string[] = []): SitemapUrl[] =>
   paths.map((path) => ({ loc: resolvePath(origin, path) }));
 
 /**
  * The sitemap for a request: a single `<urlset>` while every page fits in
  * one, else a `<sitemapindex>` of the feed's pages at the top level. The
  * site's own paths are listed on the first page
- * @param source - What the site lists
+ * @param source - What the site lists, with its origin resolved
  * @param page - The requested page, or null for the top level
  */
 export const renderSitemap = async (
-  source: SitemapSource,
+  source: SitemapSource & { origin: string },
   page: number | null,
 ): Promise<SitemapResult> => {
-  const { origin, fetchPage, maxPage = MAX_SITEMAP_PAGE } = source;
+  const { origin, paths, fetchPage, maxPage = MAX_SITEMAP_PAGE } = source;
 
   if (!fetchPage) {
     return page === null || page === 1
-      ? { kind: "xml", body: buildUrlset(staticUrls(source)) }
+      ? { kind: "xml", body: buildUrlset(staticUrls(origin, paths)) }
       : { kind: "notFound" };
   }
 
@@ -208,7 +215,7 @@ export const renderSitemap = async (
   return {
     kind: "xml",
     body: buildUrlset([
-      ...(current === 1 ? staticUrls(source) : []),
+      ...(current === 1 ? staticUrls(origin, paths) : []),
       ...feed.urls,
     ]),
   };
@@ -242,7 +249,8 @@ export const sitemapResponse = (result: SitemapResult): Response => {
 /**
  * The `GET /sitemap.xml` handler: the top-level sitemap, or one page of it
  * at `/sitemap.xml?page=<n>`. Static paths are checked here, so a typo fails
- * the route's first test rather than a crawl
+ * the route's first test rather than a crawl. Without an `origin`, URLs are
+ * built from the origin the request came in on
  * @example
  * ```ts
  * const sitemap = createSitemapHandler({ origin: app.url, paths: ["/", "/pricing"] });
@@ -255,15 +263,18 @@ export const sitemapResponse = (result: SitemapResult): Response => {
 export const createSitemapHandler = (
   source: SitemapSource,
 ): ((request: Request) => Promise<Response>) => {
-  staticUrls(source);
+  staticUrls(source.origin || PLACEHOLDER_ORIGIN, source.paths);
 
   return async (request) => {
-    const page = parseSitemapPage(
-      new URL(request.url).searchParams.get("page"),
-      source.maxPage,
-    );
+    const url = new URL(request.url);
+    const page = parseSitemapPage(url.searchParams.get("page"), source.maxPage);
     if (page === undefined) return sitemapResponse({ kind: "notFound" });
 
-    return sitemapResponse(await renderSitemap(source, page));
+    return sitemapResponse(
+      await renderSitemap(
+        { ...source, origin: source.origin || url.origin },
+        page,
+      ),
+    );
   };
 };
