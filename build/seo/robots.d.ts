@@ -17,24 +17,34 @@ export interface RobotsOptions {
      * everything under it; without one it also matches any path it prefixes
      */
     disallow?: string[];
-    /** Absolute URLs of the site's sitemaps */
+    /**
+     * The site's sitemaps, as absolute URLs or root-relative paths
+     * (`"/sitemap.xml"`). A path is resolved against the origin each request
+     * came in on, so robots.txt always names the sitemap on its own host
+     */
     sitemaps?: string[];
     /** Comment lines for the top of the file, such as the site name and URL */
     comments?: string[];
 }
 /**
- * The text of a `robots.txt`
+ * The text of a `robots.txt`. Root-relative sitemaps are written as given;
+ * resolve them first with `origin`, as {@link createRobotsHandler} does per
+ * request
  * @throws TypeError when a value spans lines or a disallowed path is not root-relative
  */
-export declare const buildRobotsTxt: ({ indexable, disallow, sitemaps, comments, }?: RobotsOptions) => string;
+export declare const buildRobotsTxt: ({ indexable, disallow, sitemaps, comments, origin, }?: RobotsOptions & {
+    /** Origin to resolve root-relative sitemaps against */
+    origin?: string;
+}) => string;
 /**
- * The `GET /robots.txt` handler. The file is built once, when the route
- * module loads, so a bad option fails the route's first test
+ * The `GET /robots.txt` handler. Options are checked when the route module
+ * loads, so a bad one fails the route's first test. Root-relative sitemaps
+ * are resolved against each request's origin
  * @example
  * ```ts
  * const robots = createRobotsHandler({
  *   disallow: ["/dashboard", "/api/"],
- *   sitemaps: [`${app.url}/sitemap.xml`],
+ *   sitemaps: ["/sitemap.xml"],
  * });
  * export const Route = createFileRoute("/robots.txt")({
  *   server: { handlers: { GET: robots } },
@@ -42,4 +52,6 @@ export declare const buildRobotsTxt: ({ indexable, disallow, sitemaps, comments,
  * ```
  * @throws TypeError when a value spans lines or a disallowed path is not root-relative
  */
-export declare const createRobotsHandler: (options?: RobotsOptions) => (() => Response);
+export declare const createRobotsHandler: (options?: RobotsOptions) => ((context?: {
+    request?: Request;
+}) => Response);

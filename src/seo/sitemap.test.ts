@@ -230,6 +230,28 @@ describe("createSitemapHandler", () => {
     expect(response.headers.get("Cache-Control")).toBe("no-store");
   });
 
+  it("builds URLs from the request's origin when none is configured", async () => {
+    const handler = createSitemapHandler({
+      origin: undefined,
+      paths: ["/", "/pricing"],
+    });
+    const body = await (
+      await handler(new Request("https://cli.omni.dev/sitemap.xml"))
+    ).text();
+
+    expect(body).toContain("<loc>https://cli.omni.dev</loc>");
+    expect(body).toContain("<loc>https://cli.omni.dev/pricing</loc>");
+  });
+
+  it("prefers the configured origin over the request's", async () => {
+    const handler = createSitemapHandler({ origin: ORIGIN, paths: ["/"] });
+    const body = await (
+      await handler(new Request("http://10.0.0.5:3000/sitemap.xml"))
+    ).text();
+
+    expect(body).toContain(`<loc>${ORIGIN}</loc>`);
+  });
+
   it("answers 503 with a retry hint when the feed is down", async () => {
     const handler = createSitemapHandler({
       origin: ORIGIN,

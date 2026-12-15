@@ -48,6 +48,7 @@ var softwareApplicationJsonLd = ({
 });
 // src/seo/robots.ts
 var CACHE_ROBOTS = "public, max-age=3600";
+var isRootPath = (value) => value.startsWith("/") && !value.startsWith("//");
 var assertLine = (value, label) => {
   if (/[\r\n]/.test(value)) {
     throw new TypeError(`robots.txt ${label} must be a single line`);
@@ -57,7 +58,8 @@ var buildRobotsTxt = ({
   indexable = true,
   disallow = [],
   sitemaps = [],
-  comments = []
+  comments = [],
+  origin
 } = {}) => {
   for (const comment of comments)
     assertLine(comment, "comments");
@@ -67,15 +69,19 @@ var buildRobotsTxt = ({
       throw new TypeError(`robots.txt path "${path}" must be root-relative ("/dashboard")`);
     }
   }
-  for (const sitemap of sitemaps)
+  for (const sitemap of sitemaps) {
     assertLine(sitemap, "sitemaps");
+    if (!/^https?:\/\//i.test(sitemap) && !isRootPath(sitemap)) {
+      throw new TypeError(`robots.txt sitemap "${sitemap}" must be an absolute http(s) URL or a root-relative path`);
+    }
+  }
   const header = comments.map((comment) => `# ${comment}`);
   const rules = indexable ? [
     "User-agent: *",
     "Allow: /",
     ...disallow.map((path) => `Disallow: ${path}`)
   ] : ["User-agent: *", "Disallow: /"];
-  const sitemapLines = indexable ? sitemaps.map((sitemap) => `Sitemap: ${sitemap}`) : [];
+  const sitemapLines = indexable ? sitemaps.map((sitemap) => `Sitemap: ${origin && isRootPath(sitemap) ? `${origin.replace(/\/+$/, "")}${sitemap}` : sitemap}`) : [];
   return [
     ...header,
     ...header.length ? [""] : [],
@@ -86,8 +92,12 @@ var buildRobotsTxt = ({
 `);
 };
 var createRobotsHandler = (options = {}) => {
-  const body = buildRobotsTxt(options);
-  return () => new Response(body, {
+  const fixed = buildRobotsTxt(options);
+  const perRequest = (options.sitemaps ?? []).some(isRootPath);
+  return (context) => new Response(perRequest && context?.request ? buildRobotsTxt({
+    ...options,
+    origin: new URL(context.request.url).origin
+  }) : fixed, {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": CACHE_ROBOTS
@@ -144,6 +154,7 @@ var buildSitemapIndex = (locs) => [
 ].join(`
 `);
 var trimOrigin = (origin) => origin.replace(/\/+$/, "");
+var PLACEHOLDER_ORIGIN = "https://origin.invalid";
 var sitemapPageUrl = (origin, page) => `${trimOrigin(origin)}/sitemap.xml?page=${page}`;
 var parseSitemapPage = (value, maxPage = MAX_SITEMAP_PAGE) => {
   if (value === null)
@@ -161,11 +172,11 @@ var resolvePath = (origin, path) => {
   }
   return path === "/" ? trimOrigin(origin) : `${trimOrigin(origin)}${path}`;
 };
-var staticUrls = ({ origin, paths = [] }) => paths.map((path) => ({ loc: resolvePath(origin, path) }));
+var staticUrls = (origin, paths = []) => paths.map((path) => ({ loc: resolvePath(origin, path) }));
 var renderSitemap = async (source, page) => {
-  const { origin, fetchPage, maxPage = MAX_SITEMAP_PAGE } = source;
+  const { origin, paths, fetchPage, maxPage = MAX_SITEMAP_PAGE } = source;
   if (!fetchPage) {
-    return page === null || page === 1 ? { kind: "xml", body: buildUrlset(staticUrls(source)) } : { kind: "notFound" };
+    return page === null || page === 1 ? { kind: "xml", body: buildUrlset(staticUrls(origin, paths)) } : { kind: "notFound" };
   }
   let feed;
   try {
@@ -185,7 +196,7 @@ var renderSitemap = async (source, page) => {
   return {
     kind: "xml",
     body: buildUrlset([
-      ...current === 1 ? staticUrls(source) : [],
+      ...current === 1 ? staticUrls(origin, paths) : [],
       ...feed.urls
     ])
   };
@@ -212,12 +223,13 @@ var sitemapResponse = (result) => {
   }
 };
 var createSitemapHandler = (source) => {
-  staticUrls(source);
+  staticUrls(source.origin || PLACEHOLDER_ORIGIN, source.paths);
   return async (request) => {
-    const page = parseSitemapPage(new URL(request.url).searchParams.get("page"), source.maxPage);
+    const url = new URL(request.url);
+    const page = parseSitemapPage(url.searchParams.get("page"), source.maxPage);
     if (page === undefined)
       return sitemapResponse({ kind: "notFound" });
-    return sitemapResponse(await renderSitemap(source, page));
+    return sitemapResponse(await renderSitemap({ ...source, origin: source.origin || url.origin }, page));
   };
 };
 export {

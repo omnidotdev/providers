@@ -50,6 +50,24 @@ describe("buildRobotsTxt", () => {
     ).toThrow(TypeError);
   });
 
+  it("rejects a sitemap that is neither absolute nor root-relative", () => {
+    expect(() => buildRobotsTxt({ sitemaps: ["sitemap.xml"] })).toThrow(
+      TypeError,
+    );
+    expect(() =>
+      buildRobotsTxt({ sitemaps: ["//evil.example/sitemap.xml"] }),
+    ).toThrow(TypeError);
+  });
+
+  it("resolves a root-relative sitemap against an origin", () => {
+    expect(
+      buildRobotsTxt({
+        sitemaps: ["/sitemap.xml"],
+        origin: "https://a.omni.dev/",
+      }),
+    ).toContain("Sitemap: https://a.omni.dev/sitemap.xml");
+  });
+
   it("rejects a disallowed path that is not root-relative", () => {
     expect(() => buildRobotsTxt({ disallow: ["dashboard"] })).toThrow(
       TypeError,
@@ -66,6 +84,17 @@ describe("createRobotsHandler", () => {
     );
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=3600");
     expect(await response.text()).toContain("Disallow: /api/");
+  });
+
+  it("names the sitemap on the host the request came in on", async () => {
+    const robots = createRobotsHandler({ sitemaps: ["/sitemap.xml"] });
+    const response = robots({
+      request: new Request("https://cli.omni.dev/robots.txt"),
+    });
+
+    expect(await response.text()).toContain(
+      "Sitemap: https://cli.omni.dev/sitemap.xml",
+    );
   });
 
   it("fails when the module loads, not on the first crawl", () => {
