@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.32.0
+
+### Minor Changes
+
+- [#199](https://github.com/omnidotdev/providers/pull/199) [`667de9d`](https://github.com/omnidotdev/providers/commit/667de9d9bb2570d5d1dbab98712ebdaaed3996da) Thanks [@coopbri](https://github.com/coopbri)! - The sitemap and robots handlers no longer need the site's address up front. A sitemap without an `origin` builds its links from the address the request came in on, and robots.txt can name its sitemap as `/sitemap.xml`, written out in full for whichever host is asking. An app whose base URL lives only in an env still points crawlers home.
+
 ## 0.31.0
 
 ### Minor Changes
