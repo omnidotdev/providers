@@ -1,5 +1,13 @@
 # @omnidotdev/providers
 
+## 0.31.0
+
+### Minor Changes
+
+- [#197](https://github.com/omnidotdev/providers/pull/197) [`1637bfc`](https://github.com/omnidotdev/providers/commit/1637bfc31884ba6e0267d65f9cf2c319af69e705) Thanks [@coopbri](https://github.com/coopbri)! - Add `@omnidotdev/providers/net`, a server-only `safeFetch` for URLs that users supply, with `checkUrl` and `assertPublicHost` for code that only validates a URL, plus `isPublicAddress`, `pinnedLookup`, and a `SafeFetchError` whose typed `code` and plain message are safe to show. The socket dials only the address that was checked, so a name that answers public once and private the next time gets nowhere, and each redirect is checked again at its own door. A link aimed at cloud metadata or a cluster service stops at the gate with a plain message.
+
+- [#196](https://github.com/omnidotdev/providers/pull/196) [`f627517`](https://github.com/omnidotdev/providers/commit/f627517232aa612dbb02b18481e1aab148be4e24) Thanks [@coopbri](https://github.com/coopbri)! - Add `@omnidotdev/providers/seo`, so every Omni web app serves `robots.txt`, `/sitemap.xml`, and its JSON-LD from one shared, tested source instead of a hand-written copy. A sitemap that cannot reach its feed answers 503 and asks crawlers to come back later, rather than telling them every page is gone, and a bio that says `</script>` stays a bio. Billing gains `tierFromEntitlements` to read a workspace's plan, and the account links gain `hubPrivacyUrl`, the one door to a user's data download and account deletion.
+
 ## 0.30.0
 
 ### Minor Changes
