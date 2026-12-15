@@ -112,6 +112,10 @@
       "import": "./build/media-server/index.js",
       "types": "./build/media-server/index.d.ts"
     },
+    "./net": {
+      "import": "./build/net/index.js",
+      "types": "./build/net/index.d.ts"
+    },
     "./notifications": {
       "import": "./build/notifications/index.js",
       "types": "./build/notifications/index.d.ts"

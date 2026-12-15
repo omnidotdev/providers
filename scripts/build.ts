@@ -192,6 +192,14 @@ const entries = [
     external: ["sharp"],
   },
   {
+    entrypoint: "./src/net/index.ts",
+    outdir: "./build/net",
+    // Server-only SSRF-safe fetch for user-supplied URLs (node:http, node:https,
+    // node:dns); dependency-free, nothing to externalize
+    target: "node" as const,
+    external: [] as string[],
+  },
+  {
     entrypoint: "./src/notifications/index.ts",
     outdir: "./build/notifications",
     target: "node" as const,
@@ -323,10 +331,13 @@ const patchNodeInterop = async (bundlePath: string): Promise<void> => {
   );
 
   // 2. Convert `import { X, Y } from "node:*"` to `var { X, Y } = __require("node:*")`
-  //    so Vite doesn't try to resolve Node built-ins for the browser bundle
+  //    so Vite doesn't try to resolve Node built-ins for the browser bundle. An
+  //    aliased import (`isIP as isIP2`, which Bun emits when two modules import
+  //    the same name) becomes a destructuring rename (`isIP: isIP2`)
   patched = patched.replace(
     /^import \{([^}]+)\} from "(node:[^"]+)";$/gm,
-    (_match, names, mod) => `var {${names}} = __require("${mod}");`,
+    (_match, names: string, mod) =>
+      `var {${names.replace(/\s+as\s+/g, ": ")}} = __require("${mod}");`,
   );
 
   // 3. Convert dynamic `await import("node:*")` and `await import("@react-email/*")`
