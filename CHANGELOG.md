@@ -1,5 +1,19 @@
 # @omnidotdev/providers
 
+## 0.33.0
+
+### Minor Changes
+
+- [#201](https://github.com/omnidotdev/providers/pull/201) [`755ea13`](https://github.com/omnidotdev/providers/commit/755ea13c1f416af35d408148cf8bd45c63828dfe) Thanks [@coopbri](https://github.com/coopbri)! - The included-allowance emails cover bandwidth too: `allowanceWarningTemplate` and `allowanceExhaustedTemplate` accept `allowance: "bandwidth"`.
+
+- [#202](https://github.com/omnidotdev/providers/pull/202) [`3e623da`](https://github.com/omnidotdev/providers/commit/3e623dad0451c43aa6615a212ce59b75887fb47c) Thanks [@coopbri](https://github.com/coopbri)! - Add `@omnidotdev/providers/copy` with `pluralize` and `formatCount`, so a count shown to users always reads "1 visit" and "2 visits", never "1 visits".
+
+- [#204](https://github.com/omnidotdev/providers/pull/204) [`47160b1`](https://github.com/omnidotdev/providers/commit/47160b129012a174fac72d8bdc704218e17a18eb) Thanks [@coopbri](https://github.com/coopbri)! - Provider factories now log a warning and fall back to a safe provider when their URL or other required config is missing, instead of throwing. Authorization fails closed and denies every permission check, and billing falls back to the free tier.
+
+### Patch Changes
+
+- [#205](https://github.com/omnidotdev/providers/pull/205) [`a866d38`](https://github.com/omnidotdev/providers/commit/a866d38510c053383df9b495cd45f979d0e0a2b7) Thanks [@coopbri](https://github.com/coopbri)! - The package no longer ships type declarations for its own test files.
+
 ## 0.32.0
 
 ### Minor Changes
