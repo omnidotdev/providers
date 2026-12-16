@@ -17,8 +17,9 @@ type BillingProviderConfig =
 /**
  * Create a billing provider.
  * @param config - Provider configuration (discriminated by `provider` field)
- * @returns Configured billing provider instance
- * @throws When required config is missing for the chosen variant
+ * @returns Configured billing provider instance. When the Aether variant is
+ *   missing `baseUrl` or `appId`, logs a warning and returns the noop provider,
+ *   which falls back to the free tier and never grants paid entitlements
  */
 const createBillingProvider = (
   config: BillingProviderConfig,
@@ -28,11 +29,11 @@ const createBillingProvider = (
   }
 
   if (config.provider === "aether") {
-    if (!config.baseUrl) {
-      throw new Error("AetherBillingProvider requires baseUrl in config");
-    }
-    if (!config.appId) {
-      throw new Error("AetherBillingProvider requires appId in config");
+    if (!config.baseUrl || !config.appId) {
+      console.warn(
+        `Aether ${config.baseUrl ? "appId" : "baseUrl"} not set, billing disabled (free tier fallback)`,
+      );
+      return new NoopBillingProvider();
     }
     return new AetherBillingProvider({
       ...config,

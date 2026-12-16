@@ -13,8 +13,9 @@ type BillingProviderConfig = ({
 /**
  * Create a billing provider.
  * @param config - Provider configuration (discriminated by `provider` field)
- * @returns Configured billing provider instance
- * @throws When required config is missing for the chosen variant
+ * @returns Configured billing provider instance. When the Aether variant is
+ *   missing `baseUrl` or `appId`, logs a warning and returns the noop provider,
+ *   which falls back to the free tier and never grants paid entitlements
  */
 declare const createBillingProvider: (config: BillingProviderConfig) => BillingProvider;
 export { accountCreditDisplay, formatMinorAmount } from "./accountCredit";

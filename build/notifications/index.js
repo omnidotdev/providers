@@ -245,20 +245,17 @@ var createNotificationProvider = (config) => {
     return new NoopNotificationProvider;
   }
   if (config.provider === "herald") {
-    if (!config.apiKey) {
-      throw new Error("HeraldNotificationProvider requires apiKey in config");
-    }
-    if (!config.apiUrl) {
-      throw new Error("HeraldNotificationProvider requires apiUrl in config");
-    }
-    if (!config.defaultFrom) {
-      throw new Error("HeraldNotificationProvider requires defaultFrom in config");
+    const { apiKey, apiUrl, defaultFrom } = config;
+    if (!apiUrl || !apiKey || !defaultFrom) {
+      const missing = !apiUrl ? "apiUrl" : !apiKey ? "apiKey" : "defaultFrom";
+      console.warn(`Herald ${missing} not set, email notifications disabled`);
+      return new NoopNotificationProvider;
     }
     return new HeraldNotificationProvider({
       ...config,
-      apiKey: config.apiKey,
-      apiUrl: config.apiUrl,
-      defaultFrom: config.defaultFrom
+      apiKey,
+      apiUrl,
+      defaultFrom
     });
   }
   const _exhaustive = config;

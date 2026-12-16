@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 
 import { HeraldNotificationProvider } from "./herald";
 import { createNotificationProvider } from "./index";
+import { NoopNotificationProvider } from "./noop";
 
 const API_URL = "https://herald.example.com";
 const API_KEY = "test-key";
@@ -681,35 +682,24 @@ describe("createNotificationProvider herald branch", () => {
     expect(provider).toBeInstanceOf(HeraldNotificationProvider);
   });
 
-  it("throws when apiKey is missing", () => {
-    expect(() =>
-      createNotificationProvider({
-        provider: "herald",
-        apiUrl: API_URL,
-        defaultFrom: DEFAULT_FROM,
-      }),
-    ).toThrow(/apiKey/);
-  });
-
-  it("throws when apiUrl is missing", () => {
-    expect(() =>
-      createNotificationProvider({
-        provider: "herald",
-        apiKey: API_KEY,
-        defaultFrom: DEFAULT_FROM,
-      }),
-    ).toThrow(/apiUrl/);
-  });
-
-  it("throws when defaultFrom is missing", () => {
-    expect(() =>
-      createNotificationProvider({
-        provider: "herald",
+  for (const field of ["apiKey", "apiUrl", "defaultFrom"] as const) {
+    it(`falls back to noop and names the field when ${field} is missing`, () => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      const config = {
+        provider: "herald" as const,
         apiKey: API_KEY,
         apiUrl: API_URL,
-      }),
-    ).toThrow(/defaultFrom/);
-  });
+        defaultFrom: DEFAULT_FROM,
+        [field]: undefined,
+      };
+
+      const provider = createNotificationProvider(config);
+
+      expect(provider).toBeInstanceOf(NoopNotificationProvider);
+      expect(String(warn.mock.calls[0]?.[0])).toContain(field);
+      warn.mockRestore();
+    });
+  }
 });
 
 describe("HeraldNotificationProvider logging", () => {

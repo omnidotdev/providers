@@ -1,3 +1,39 @@
+// src/authz/denyAll.ts
+var NOT_CONFIGURED = "Authorization is not configured";
+
+class DenyAllAuthzProvider {
+  async checkPermission(_userId, _resourceType, _resourceId, _permission, _requestCache) {
+    return false;
+  }
+  async checkPermissionsBatch(checks, _requestCache) {
+    return checks.map((check) => ({ ...check, allowed: false }));
+  }
+  async listObjects(_userId, _resourceType, _permission, _accessToken) {
+    throw new Error(NOT_CONFIGURED);
+  }
+  async grantShare(_input) {
+    return { success: false, error: NOT_CONFIGURED };
+  }
+  async revokeShare(_input) {
+    return { success: false, error: NOT_CONFIGURED };
+  }
+  async listShares(_input) {
+    return { success: false, error: NOT_CONFIGURED };
+  }
+  async writeTuples(_tuples, _accessToken) {
+    return { success: false, error: NOT_CONFIGURED };
+  }
+  async deleteTuples(_tuples, _accessToken) {
+    return { success: false, error: NOT_CONFIGURED };
+  }
+  invalidateCache(_pattern) {}
+  clearCache() {}
+  async healthCheck() {
+    return { healthy: false, message: NOT_CONFIGURED };
+  }
+  async close() {}
+}
+
 // src/util/cache.ts
 var DEFAULT_TTL_MS = 300000;
 
@@ -515,7 +551,6 @@ class WardenAuthzProvider {
 function buildCacheKey(userId, resourceType, resourceId, permission) {
   return `${userId}:${resourceType}:${resourceId}:${permission}`;
 }
-
 // src/authz/relations.ts
 var WARDEN_RELATIONS = {
   organization: ["owner", "admin", "member"],
@@ -653,11 +688,13 @@ var createStaffGate = ({
 // src/authz/index.ts
 var createAuthzProvider = (config) => {
   if (!config?.apiUrl) {
-    throw new Error("WardenAuthzProvider requires apiUrl in config");
+    console.warn("Warden apiUrl not set, authorization disabled (all permission checks denied)");
+    return new DenyAllAuthzProvider;
   }
   return new WardenAuthzProvider({ ...config, apiUrl: config.apiUrl });
 };
 export {
+  DenyAllAuthzProvider,
   OMNI_PLATFORM_ID,
   WARDEN_RELATIONS,
   WARDEN_SHAREABLE_TYPES,

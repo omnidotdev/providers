@@ -11325,11 +11325,9 @@ var createEventsProvider = (config) => {
     return new NoopEventsProvider;
   }
   if (config.provider === "http") {
-    if (!config.baseUrl) {
-      throw new Error("HttpEventsProvider requires baseUrl in config");
-    }
-    if (!config.apiKey) {
-      throw new Error("HttpEventsProvider requires apiKey in config");
+    if (!config.baseUrl || !config.apiKey) {
+      console.warn(`Vortex ${config.baseUrl ? "apiKey" : "baseUrl"} not set, event publishing disabled`);
+      return new NoopEventsProvider;
     }
     return new HttpEventsProvider({
       ...config,
