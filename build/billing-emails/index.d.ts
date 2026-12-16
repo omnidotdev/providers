@@ -163,7 +163,7 @@ export declare const creditBalanceLowTemplate: (opts?: {
  * What a plan's included monthly allowance covers: `ai` is included AI usage,
  * `requests` and `emails` are included API requests and sent emails
  */
-export type IncludedAllowanceKind = "ai" | "requests" | "emails";
+export type IncludedAllowanceKind = "ai" | "requests" | "emails" | "bandwidth";
 interface AllowanceAlertOptions {
     productName?: string;
     /** Which included allowance this is */
@@ -180,14 +180,14 @@ interface AllowanceAlertOptions {
 }
 /**
  * Sent as usage nears a plan's included monthly allowance (AI usage, requests,
- * or emails), saying what happens when it runs out and how to upgrade.
+ * emails, or bandwidth), saying what happens when it runs out and how to upgrade.
  */
 export declare const allowanceWarningTemplate: (opts: AllowanceAlertOptions & {
     percentUsed?: number;
 }) => BillingTemplate;
 /**
- * Sent when a plan's included monthly allowance (AI usage, requests, or
- * emails) is fully used, saying what changed and how to upgrade.
+ * Sent when a plan's included monthly allowance (AI usage, requests,
+ * emails, or bandwidth) is fully used, saying what changed and how to upgrade.
  */
 export declare const allowanceExhaustedTemplate: (opts: AllowanceAlertOptions) => BillingTemplate;
 /** A link button in a billing email */
