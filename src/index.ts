@@ -84,6 +84,8 @@ export {
   productLifecycleBadge,
   toBrandTokens,
 } from "./catalog";
+// Copy
+export { formatCount, pluralize } from "./copy";
 // Events
 export {
   HttpEventsProvider,

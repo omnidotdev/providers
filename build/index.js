@@ -83275,6 +83275,19 @@ var productLifecycleBadge = (product, now = Date.now()) => {
     return null;
   return now - released <= NEW_PRODUCT_WINDOW_DAYS * DAY_MS ? "new" : null;
 };
+// src/copy/plural.ts
+var englishPluralRules = new Intl.PluralRules("en-US");
+var numberFormats = new Map;
+var getNumberFormat = (locale) => {
+  let format = numberFormats.get(locale);
+  if (!format) {
+    format = new Intl.NumberFormat(locale);
+    numberFormats.set(locale, format);
+  }
+  return format;
+};
+var pluralize = (count, one, other = `${one}s`) => englishPluralRules.select(count) === "one" ? one : other;
+var formatCount = (count, one, other = `${one}s`, locale = "en-US") => `${getNumberFormat(locale).format(count)} ${pluralize(count, one, other)}`;
 // src/util/traceContext.ts
 var randomHex = (bytes) => {
   const arr = new Uint8Array(bytes);
@@ -84822,6 +84835,7 @@ export {
   extractOrgClaims,
   fetchPublicCatalog,
   fetchUserInfo,
+  formatCount,
   formatCredits,
   formatMinorAmount,
   identityKey,
@@ -84832,6 +84846,7 @@ export {
   isWithinLimit,
   normalizePublicCatalog,
   normalizeWorkspaceLinks,
+  pluralize,
   probeWriteScope,
   productLifecycleBadge,
   publicWorkspaceLinks,
