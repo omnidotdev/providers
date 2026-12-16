@@ -304,11 +304,17 @@ describe("useIdentitySync following the identity provider", () => {
   beforeEach(() => {
     window.localStorage.clear();
     window.sessionStorage.clear();
+    // the check only runs in a visible tab; other suites may leave it hidden
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
   });
 
   afterEach(() => {
     cleanup();
     globalThis.fetch = realFetch;
+    Reflect.deleteProperty(document, "visibilityState");
   });
 
   it("checks the sign-in again, without restoring, when the session changed but the sign-in is still valid", async () => {
