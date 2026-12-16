@@ -260,3 +260,119 @@ describe("useIdentitySync restoring an ended sign-in", () => {
     expect(result.current.recovery).toBe("idle");
   });
 });
+
+describe("useIdentitySync following the identity provider", () => {
+  const IDP = "https://idp.example.com";
+  const realFetch = globalThis.fetch;
+
+  /** Answer `/api/session/current` with the given account and session */
+  const answer = (sub: string, sessionHash?: string) => {
+    const fetchMock = mock(
+      async () =>
+        new Response(JSON.stringify({ data: { sub, sessionHash } }), {
+          status: 200,
+        }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  };
+
+  const render = (props: Partial<UseIdentitySyncOptions>) => {
+    const onSwitched = mock(async () => {});
+    const onSignedOut = mock(async () => {});
+    const onRestore = mock(async () => {});
+    const hook = renderHook(
+      (p: Partial<UseIdentitySyncOptions>) =>
+        useIdentitySync({
+          authBaseUrl: IDP,
+          subject: "u1",
+          authStatus: "active",
+          idpSessionHash: "hash-old",
+          onSwitched,
+          onSignedOut,
+          onRestore,
+          ...p,
+        }),
+      { initialProps: props },
+    );
+    return { ...hook, onSwitched, onSignedOut, onRestore };
+  };
+
+  const settle = () =>
+    act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    globalThis.fetch = realFetch;
+  });
+
+  it("checks the sign-in again, without restoring, when the session changed but the sign-in is still valid", async () => {
+    answer("u1", "hash-new");
+    const recheck = mock(async () => {});
+
+    const { result, rerender, onSwitched, onRestore } = render({ recheck });
+
+    await waitFor(() => expect(recheck).toHaveBeenCalledTimes(1));
+    // the fresh `getAuth` says the sign-in still works
+    rerender({ recheck, authStatus: "active" });
+    await settle();
+
+    expect(onRestore).not.toHaveBeenCalled();
+    expect(onSwitched).not.toHaveBeenCalled();
+    expect(result.current.recovery).toBe("idle");
+  });
+
+  it("does not restore a changed session when it cannot check the sign-in again", async () => {
+    answer("u1", "hash-new");
+
+    const { result, onSwitched, onRestore } = render({});
+    await settle();
+
+    expect(onRestore).not.toHaveBeenCalled();
+    expect(onSwitched).not.toHaveBeenCalled();
+    expect(result.current.recovery).toBe("idle");
+  });
+
+  it("restores the sign-in when the check after a session change finds it ended", async () => {
+    answer("u1", "hash-new");
+    const recheck = mock(async () => {});
+
+    const { rerender, onRestore, onSwitched } = render({ recheck });
+
+    await waitFor(() => expect(recheck).toHaveBeenCalledTimes(1));
+    // the fresh `getAuth` says the identity provider refused the sign-in
+    rerender({ recheck, authStatus: "ended" });
+
+    await waitFor(() => expect(onRestore).toHaveBeenCalledTimes(1));
+    expect(onSwitched).not.toHaveBeenCalled();
+  });
+
+  it("follows a switch to another account", async () => {
+    answer("u2", "hash-new");
+    const recheck = mock(async () => {});
+
+    const { onSwitched, onRestore } = render({ recheck });
+
+    await waitFor(() => expect(onSwitched).toHaveBeenCalledTimes(1));
+    expect(onRestore).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the session is unchanged", async () => {
+    const fetchMock = answer("u1", "hash-old");
+    const recheck = mock(async () => {});
+
+    const { onSwitched, onRestore, onSignedOut } = render({ recheck });
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await settle();
+    expect(recheck).not.toHaveBeenCalled();
+    expect(onSwitched).not.toHaveBeenCalled();
+    expect(onRestore).not.toHaveBeenCalled();
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+});
