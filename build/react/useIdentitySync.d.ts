@@ -9,8 +9,10 @@ type IdentityCheck =
  | "switched"
 /**
  * Same account, but a different identity provider session than the one the
- * app's sign-in belongs to (signed out and in again): the app's tokens
- * ended with the old session
+ * app's sign-in belongs to. This alone does not mean the sign-in ended: the
+ * identity provider keeps the old session, or moves the app's tokens to the
+ * new one, when the browser signs in again elsewhere. Only a fresh
+ * `getAuth` can tell
  */
  | "session-changed"
 /** The browser is signed out of the identity provider */
@@ -53,7 +55,8 @@ interface UseIdentitySyncOptions {
     authStatus?: AuthStatus | null;
     /**
      * `getAuth`'s `idpSessionHash`: lets the check notice the identity provider
-     * session was replaced even when the account stayed the same
+     * session changed even when the account stayed the same, which loads the
+     * session again (`recheck`) rather than restoring it outright
      */
     idpSessionHash?: string | null;
     /** The browser signed out of the identity provider: end the app's session locally (not federated) */
@@ -69,8 +72,12 @@ interface UseIdentitySyncOptions {
      */
     onRestore?: () => void | Promise<unknown>;
     /**
-     * Load the session again (e.g. `router.invalidate()`), used once before
-     * restoring a `degraded` sign-in in case it was only a refresh race
+     * Load the session again (e.g. `router.invalidate()`), so `getAuth` judges
+     * the sign-in afresh. Used once before restoring a `degraded` sign-in in
+     * case it was only a refresh race, and when the identity provider session
+     * changed for the same account: the sign-in is restored only if the fresh
+     * `authStatus` comes back `degraded` or `ended`. Without it a changed
+     * session is left to the next page load's `getAuth`
      */
     recheck?: () => Promise<unknown>;
     /** How often to check while the tab is visible (default 5 min) */
@@ -90,10 +97,14 @@ interface UseIdentitySyncResult {
  * can be signed in to two apps as two different accounts, stay signed in to
  * one after signing out in another, or keep using a sign-in whose identity
  * provider session ended. Checks on mount, when the tab becomes visible
- * again, and on an interval while visible. On a mismatch, or when `getAuth`
- * reports the sign-in `degraded` or `ended`, exactly one tab of the app acts
- * (signs out, or signs in again) and the others follow once it is done, so
- * tabs never race each other's sign-in. A restore that already ran and did
+ * again, and on an interval while visible. When another account is active
+ * or the browser signed out, or when `getAuth` reports the sign-in `degraded`
+ * or `ended`, exactly one tab of the app acts (signs out, or signs in again)
+ * and the others follow once it is done, so tabs never race each other's
+ * sign-in. A different identity provider
+ * session for the same account only loads the sign-in again (`recheck`),
+ * since the identity provider keeps the app's tokens across a sign-in made
+ * elsewhere. A restore that already ran and did
  * not help shows a prompt (`recovery: "failed"`) instead of looping
  */
 declare function useIdentitySync({ authBaseUrl, subject, authStatus, idpSessionHash, onSignedOut, onSwitched, onRestore, recheck, intervalMs, }: UseIdentitySyncOptions): UseIdentitySyncResult;

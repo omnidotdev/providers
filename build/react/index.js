@@ -532,6 +532,7 @@ function useIdentitySync({
   const recoveryRef = useRef(recovery);
   recoveryRef.current = recovery;
   const loadedAt = useRef(Date.now());
+  const recheckedSessionHash = useRef(undefined);
   const waitTimer = useRef(undefined);
   const follow = useCallback2((waitMs) => {
     setRecovery("restoring");
@@ -631,13 +632,17 @@ function useIdentitySync({
       const { result, sessionHash } = await readIdentity(authBaseUrl, subject, fetch, idpSessionHash);
       if (result === "same" || result === "unknown")
         return;
-      const attempt = lastSessionAttempt();
       if (result === "session-changed") {
-        if (attempt?.reason === "session-changed" && attempt.key === sessionHash)
+        const { recheck: recheckSession } = latest.current;
+        if (!recheckSession || recheckedSessionHash.current === sessionHash)
           return;
-        act("session-changed", { key: sessionHash });
+        recheckedSessionHash.current = sessionHash;
+        await recheckSession().catch(() => {
+          return;
+        });
         return;
       }
+      const attempt = lastSessionAttempt();
       if (attempt?.reason === result && Date.now() - attempt.at < FOLLOW_COOLDOWN_MS) {
         return;
       }

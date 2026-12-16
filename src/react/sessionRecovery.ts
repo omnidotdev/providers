@@ -19,7 +19,11 @@ type SessionActionReason =
   | "signed-out"
   /** The browser is signed in to the identity provider as another account */
   | "switched"
-  /** Same account, but the identity provider session the app's sign-in belongs to was replaced */
+  /**
+   * Same account, but a different identity provider session. No longer run
+   * (a changed session only loads the sign-in again); kept so markers written
+   * by earlier versions still read
+   */
   | "session-changed"
   /** The identity provider refused the app's tokens (or none could be refreshed) */
   | "ended"
