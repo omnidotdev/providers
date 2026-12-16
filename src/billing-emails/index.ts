@@ -557,12 +557,13 @@ export const creditBalanceLowTemplate = (opts?: {
  * What a plan's included monthly allowance covers: `ai` is included AI usage,
  * `requests` and `emails` are included API requests and sent emails
  */
-export type IncludedAllowanceKind = "ai" | "requests" | "emails";
+export type IncludedAllowanceKind = "ai" | "requests" | "emails" | "bandwidth";
 
 const ALLOWANCE_LABELS: Record<IncludedAllowanceKind, string> = {
   ai: "AI usage",
   requests: "requests",
   emails: "emails",
+  bandwidth: "bandwidth",
 };
 
 /** What stops when an allowance with no overage runs out */
@@ -578,6 +579,8 @@ const allowancePause = (
       return `new requests${productName ? ` to ${productName}` : ""} are refused`;
     case "emails":
       return `sending${productName ? ` from ${productName}` : ""} pauses`;
+    case "bandwidth":
+      return `your ${productName ? `${productName} ` : ""}services pause`;
   }
 };
 
@@ -615,7 +618,7 @@ const allowanceOutcome = (
 
 /**
  * Sent as usage nears a plan's included monthly allowance (AI usage, requests,
- * or emails), saying what happens when it runs out and how to upgrade.
+ * emails, or bandwidth), saying what happens when it runs out and how to upgrade.
  */
 export const allowanceWarningTemplate = (
   opts: AllowanceAlertOptions & { percentUsed?: number },
@@ -638,8 +641,8 @@ export const allowanceWarningTemplate = (
 };
 
 /**
- * Sent when a plan's included monthly allowance (AI usage, requests, or
- * emails) is fully used, saying what changed and how to upgrade.
+ * Sent when a plan's included monthly allowance (AI usage, requests,
+ * emails, or bandwidth) is fully used, saying what changed and how to upgrade.
  */
 export const allowanceExhaustedTemplate = (
   opts: AllowanceAlertOptions,

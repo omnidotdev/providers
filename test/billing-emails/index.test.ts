@@ -242,6 +242,30 @@ describe("allowance alert templates", () => {
     expect(exhausted.subject).toBe("You've used all of your included emails");
     expect(exhausted.html).toContain("From now on, usage past the allowance");
   });
+
+  it("a bandwidth warning names the share used and bills past the allowance", () => {
+    const { subject, html } = allowanceWarningTemplate({
+      productName: "Fractal",
+      allowance: "bandwidth",
+      percentUsed: 80,
+      billsOverage: true,
+      resetsOn: "January 1, 2027",
+      manageBillingUrl: "https://example.com/billing",
+    });
+    expect(subject).toBe("You've used 80% of your included Fractal bandwidth");
+    expect(html).toContain("the bandwidth included in your Fractal plan");
+    expect(html).toContain(
+      "billed as overage until it resets on January 1, 2027",
+    );
+  });
+
+  it("bandwidth on a plan without overage pauses the services", () => {
+    const { html } = allowanceExhaustedTemplate({
+      productName: "Fractal",
+      allowance: "bandwidth",
+    });
+    expect(html).toContain("Your Fractal services pause until it resets");
+  });
 });
 
 describe("unpaid workspace deletion template", () => {

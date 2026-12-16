@@ -253,7 +253,8 @@ var creditBalanceLowTemplate = (opts) => {
 var ALLOWANCE_LABELS = {
   ai: "AI usage",
   requests: "requests",
-  emails: "emails"
+  emails: "emails",
+  bandwidth: "bandwidth"
 };
 var allowancePause = (kind, productName) => {
   const inProduct = productName ? ` in ${productName}` : "";
@@ -264,6 +265,8 @@ var allowancePause = (kind, productName) => {
       return `new requests${productName ? ` to ${productName}` : ""} are refused`;
     case "emails":
       return `sending${productName ? ` from ${productName}` : ""} pauses`;
+    case "bandwidth":
+      return `your ${productName ? `${productName} ` : ""}services pause`;
   }
 };
 var allowanceOutcome = (opts, exhausted) => {
