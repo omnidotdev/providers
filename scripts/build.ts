@@ -412,10 +412,14 @@ for (const bundle of nodeTargetBundles) {
   await patchNodeInterop(bundle);
 }
 
-// Emit type declarations
-const tsc = Bun.spawn(["tsc", "--emitDeclarationOnly"], {
-  stdio: ["inherit", "inherit", "inherit"],
-});
+// Emit type declarations. The build config leaves tests out, so consumers
+// never get `.d.ts` files for test modules
+const tsc = Bun.spawn(
+  ["tsc", "-p", "tsconfig.build.json", "--emitDeclarationOnly"],
+  {
+    stdio: ["inherit", "inherit", "inherit"],
+  },
+);
 
 const exitCode = await tsc.exited;
 
