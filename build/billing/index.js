@@ -823,11 +823,9 @@ var createBillingProvider = (config) => {
     return new NoopBillingProvider;
   }
   if (config.provider === "aether") {
-    if (!config.baseUrl) {
-      throw new Error("AetherBillingProvider requires baseUrl in config");
-    }
-    if (!config.appId) {
-      throw new Error("AetherBillingProvider requires appId in config");
+    if (!config.baseUrl || !config.appId) {
+      console.warn(`Aether ${config.baseUrl ? "appId" : "baseUrl"} not set, billing disabled (free tier fallback)`);
+      return new NoopBillingProvider;
     }
     return new AetherBillingProvider({
       ...config,

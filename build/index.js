@@ -81887,6 +81887,42 @@ function createOidcClient(config) {
   }
   return { verifyIdToken, fetchUserInfo, getDiscovery, getJwks, clearCache };
 }
+// src/authz/denyAll.ts
+var NOT_CONFIGURED = "Authorization is not configured";
+
+class DenyAllAuthzProvider {
+  async checkPermission(_userId, _resourceType, _resourceId, _permission, _requestCache) {
+    return false;
+  }
+  async checkPermissionsBatch(checks, _requestCache) {
+    return checks.map((check) => ({ ...check, allowed: false }));
+  }
+  async listObjects(_userId, _resourceType, _permission, _accessToken) {
+    throw new Error(NOT_CONFIGURED);
+  }
+  async grantShare(_input) {
+    return { success: false, error: NOT_CONFIGURED };
+  }
+  async revokeShare(_input) {
+    return { success: false, error: NOT_CONFIGURED };
+  }
+  async listShares(_input) {
+    return { success: false, error: NOT_CONFIGURED };
+  }
+  async writeTuples(_tuples, _accessToken) {
+    return { success: false, error: NOT_CONFIGURED };
+  }
+  async deleteTuples(_tuples, _accessToken) {
+    return { success: false, error: NOT_CONFIGURED };
+  }
+  invalidateCache(_pattern) {}
+  clearCache() {}
+  async healthCheck() {
+    return { healthy: false, message: NOT_CONFIGURED };
+  }
+  async close() {}
+}
+
 // src/authz/warden.ts
 var REQUEST_TIMEOUT_MS2 = 5000;
 var DEFAULT_CACHE_TTL_MS2 = 120000;
@@ -82263,7 +82299,6 @@ class WardenAuthzProvider {
 function buildCacheKey(userId, resourceType, resourceId, permission) {
   return `${userId}:${resourceType}:${resourceId}:${permission}`;
 }
-
 // src/authz/relations.ts
 var WARDEN_RELATIONS = {
   organization: ["owner", "admin", "member"],
@@ -82401,7 +82436,8 @@ var createStaffGate = ({
 // src/authz/index.ts
 var createAuthzProvider = (config) => {
   if (!config?.apiUrl) {
-    throw new Error("WardenAuthzProvider requires apiUrl in config");
+    console.warn("Warden apiUrl not set, authorization disabled (all permission checks denied)");
+    return new DenyAllAuthzProvider;
   }
   return new WardenAuthzProvider({ ...config, apiUrl: config.apiUrl });
 };
@@ -83081,11 +83117,9 @@ var createBillingProvider = (config) => {
     return new NoopBillingProvider;
   }
   if (config.provider === "aether") {
-    if (!config.baseUrl) {
-      throw new Error("AetherBillingProvider requires baseUrl in config");
-    }
-    if (!config.appId) {
-      throw new Error("AetherBillingProvider requires appId in config");
+    if (!config.baseUrl || !config.appId) {
+      console.warn(`Aether ${config.baseUrl ? "appId" : "baseUrl"} not set, billing disabled (free tier fallback)`);
+      return new NoopBillingProvider;
     }
     return new AetherBillingProvider({
       ...config,
@@ -83889,11 +83923,9 @@ var createEventsProvider = (config) => {
     return new NoopEventsProvider;
   }
   if (config.provider === "http") {
-    if (!config.baseUrl) {
-      throw new Error("HttpEventsProvider requires baseUrl in config");
-    }
-    if (!config.apiKey) {
-      throw new Error("HttpEventsProvider requires apiKey in config");
+    if (!config.baseUrl || !config.apiKey) {
+      console.warn(`Vortex ${config.baseUrl ? "apiKey" : "baseUrl"} not set, event publishing disabled`);
+      return new NoopEventsProvider;
     }
     return new HttpEventsProvider({
       ...config,
@@ -84438,20 +84470,17 @@ var createNotificationProvider = (config) => {
     return new NoopNotificationProvider;
   }
   if (config.provider === "herald") {
-    if (!config.apiKey) {
-      throw new Error("HeraldNotificationProvider requires apiKey in config");
-    }
-    if (!config.apiUrl) {
-      throw new Error("HeraldNotificationProvider requires apiUrl in config");
-    }
-    if (!config.defaultFrom) {
-      throw new Error("HeraldNotificationProvider requires defaultFrom in config");
+    const { apiKey, apiUrl, defaultFrom } = config;
+    if (!apiUrl || !apiKey || !defaultFrom) {
+      const missing = !apiUrl ? "apiUrl" : !apiKey ? "apiKey" : "defaultFrom";
+      console.warn(`Herald ${missing} not set, email notifications disabled`);
+      return new NoopNotificationProvider;
     }
     return new HeraldNotificationProvider({
       ...config,
-      apiKey: config.apiKey,
-      apiUrl: config.apiUrl,
-      defaultFrom: config.defaultFrom
+      apiKey,
+      apiUrl,
+      defaultFrom
     });
   }
   const _exhaustive = config;

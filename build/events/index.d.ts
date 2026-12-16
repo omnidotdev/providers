@@ -16,8 +16,9 @@ type EventsProviderConfig = ({
 /**
  * Create an events provider.
  * @param config - Provider configuration (discriminated by `provider` field)
- * @returns Configured events provider instance
- * @throws When required config is missing for the chosen variant
+ * @returns Configured events provider instance. When the HTTP variant is
+ *   missing `baseUrl` or `apiKey`, logs a warning and returns the noop provider
+ * @throws When required config is missing for the Iggy variant
  */
 declare const createEventsProvider: (config: EventsProviderConfig) => EventsProvider;
 export { applicationSubmittedSchema, applicationSubmittedSchemaRegistration, applicationSubmittedSchemaRegistrations, applicationSubmittedSchemaV2, submitApplication, } from "./application";

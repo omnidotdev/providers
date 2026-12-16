@@ -1,3 +1,4 @@
+import { DenyAllAuthzProvider } from "./denyAll";
 import { WardenAuthzProvider } from "./warden";
 
 import type { AuthzProvider } from "./interface";
@@ -8,16 +9,22 @@ type AuthzProviderConfig = WardenAuthzProviderConfig;
 /**
  * Create an authorization provider.
  * @param config - Provider configuration
- * @returns Configured authorization provider instance
- * @throws When required config is missing
+ * @returns Configured authorization provider instance. When `apiUrl` is
+ *   missing, logs a warning and returns a fail-closed provider that denies
+ *   every permission check, so a missing env var never crashes the app and
+ *   never grants access
  */
 const createAuthzProvider = (config: AuthzProviderConfig): AuthzProvider => {
   if (!config?.apiUrl) {
-    throw new Error("WardenAuthzProvider requires apiUrl in config");
+    console.warn(
+      "Warden apiUrl not set, authorization disabled (all permission checks denied)",
+    );
+    return new DenyAllAuthzProvider();
   }
   return new WardenAuthzProvider({ ...config, apiUrl: config.apiUrl });
 };
 
+export { DenyAllAuthzProvider } from "./denyAll";
 export {
   WARDEN_RELATIONS,
   WARDEN_SHAREABLE_TYPES,

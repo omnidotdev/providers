@@ -13,8 +13,9 @@ type NotificationProviderConfig = ({
 /**
  * Create a notification provider.
  * @param config - Provider configuration (discriminated by `provider` field)
- * @returns Configured notification provider instance
- * @throws When required config is missing for the chosen variant
+ * @returns Configured notification provider instance. When the Herald variant
+ *   is missing `apiKey`, `apiUrl`, or `defaultFrom`, logs a warning and returns
+ *   the noop provider
  */
 declare const createNotificationProvider: (config: NotificationProviderConfig) => NotificationProvider;
 export { HeraldNotificationProvider } from "./herald";

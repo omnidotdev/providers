@@ -20,8 +20,9 @@ type EventsProviderConfig =
 /**
  * Create an events provider.
  * @param config - Provider configuration (discriminated by `provider` field)
- * @returns Configured events provider instance
- * @throws When required config is missing for the chosen variant
+ * @returns Configured events provider instance. When the HTTP variant is
+ *   missing `baseUrl` or `apiKey`, logs a warning and returns the noop provider
+ * @throws When required config is missing for the Iggy variant
  */
 const createEventsProvider = (config: EventsProviderConfig): EventsProvider => {
   if (!("provider" in config) || config.provider === "noop") {
@@ -29,11 +30,11 @@ const createEventsProvider = (config: EventsProviderConfig): EventsProvider => {
   }
 
   if (config.provider === "http") {
-    if (!config.baseUrl) {
-      throw new Error("HttpEventsProvider requires baseUrl in config");
-    }
-    if (!config.apiKey) {
-      throw new Error("HttpEventsProvider requires apiKey in config");
+    if (!config.baseUrl || !config.apiKey) {
+      console.warn(
+        `Vortex ${config.baseUrl ? "apiKey" : "baseUrl"} not set, event publishing disabled`,
+      );
+      return new NoopEventsProvider();
     }
     return new HttpEventsProvider({
       ...config,
