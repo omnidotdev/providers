@@ -254,7 +254,9 @@ describe("allowance alert templates", () => {
     });
     expect(subject).toBe("You've used 80% of your included Fractal bandwidth");
     expect(html).toContain("the bandwidth included in your Fractal plan");
-    expect(html).toContain("billed as overage until it resets on January 1, 2027");
+    expect(html).toContain(
+      "billed as overage until it resets on January 1, 2027",
+    );
   });
 
   it("bandwidth on a plan without overage pauses the services", () => {
