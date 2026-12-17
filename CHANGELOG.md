@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.33.1
+
+### Patch Changes
+
+- [#206](https://github.com/omnidotdev/providers/pull/206) [`1cced0c`](https://github.com/omnidotdev/providers/commit/1cced0cf8891ab5f7eb59dced264bdc806707907) Thanks [@coopbri](https://github.com/coopbri)! - Signing in to one Omni app no longer makes your other open Omni apps ask you to sign in again. An app now restores its sign-in only when it has actually ended.
+
 ## 0.33.0
 
 ### Minor Changes
