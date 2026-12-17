@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.34.0
+
+### Minor Changes
+
+- [#208](https://github.com/omnidotdev/providers/pull/208) [`3477257`](https://github.com/omnidotdev/providers/commit/347725754ba918c7212912003e342a990734a904) Thanks [@coopbri](https://github.com/coopbri)! - The included-allowance emails accept `inTrial`, so a workspace in a trial is told that usage past the allowance is not billed during the trial but still counts toward its spending limit.
+
 ## 0.33.1
 
 ### Patch Changes
