@@ -271,6 +271,9 @@ var allowancePause = (kind, productName) => {
 };
 var allowanceOutcome = (opts, exhausted) => {
   const resets = opts.resetsOn ? ` on ${opts.resetsOn}` : "";
+  if (opts.inTrial) {
+    return `${exhausted ? "From now on" : "Once it runs out"}, usage past the allowance is not billed during your trial, but it counts toward your spending limit and pauses when the limit is reached. Upgrade your plan for a larger allowance.`;
+  }
   if (opts.billsOverage) {
     return `${exhausted ? "From now on" : "Once it runs out"}, usage past the allowance is billed as overage until it resets${resets}. If you have a spending limit, usage pauses when it is reached. Upgrade your plan for a larger allowance, or manage your spending limit.`;
   }
@@ -287,7 +290,7 @@ var allowanceWarningTemplate = (opts) => {
       You've used ${used} the ${label} included in your ${product}plan this
       period. ${allowanceOutcome(opts, false)}
     </p>
-    ${cta(opts.manageBillingUrl, opts.billsOverage ? "Review plan" : "Upgrade plan")}`, opts.manageBillingUrl)
+    ${cta(opts.manageBillingUrl, opts.billsOverage || opts.inTrial ? "Review plan" : "Upgrade plan")}`, opts.manageBillingUrl)
   });
 };
 var allowanceExhaustedTemplate = (opts) => {
@@ -299,7 +302,7 @@ var allowanceExhaustedTemplate = (opts) => {
       You've used all of the ${label} included in your ${product}plan this
       period. ${allowanceOutcome(opts, true)}
     </p>
-    ${cta(opts.manageBillingUrl, opts.billsOverage ? "Review plan" : "Upgrade plan")}`, opts.manageBillingUrl)
+    ${cta(opts.manageBillingUrl, opts.billsOverage || opts.inTrial ? "Review plan" : "Upgrade plan")}`, opts.manageBillingUrl)
   });
 };
 var escapeHtml = (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");

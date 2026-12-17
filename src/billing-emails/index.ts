@@ -593,6 +593,11 @@ interface AllowanceAlertOptions {
    * limit, when the account has one) instead of stopping at the allowance
    */
   billsOverage?: boolean;
+  /**
+   * The workspace is in a trial: usage past the allowance is not billed but
+   * still counts toward its spending limit. Takes precedence over billsOverage
+   */
+  inTrial?: boolean;
   /** When the allowance resets, e.g. "December 1, 2026" */
   resetsOn?: string;
   /** Where to upgrade the plan or review billing */
@@ -605,6 +610,9 @@ const allowanceOutcome = (
   exhausted: boolean,
 ): string => {
   const resets = opts.resetsOn ? ` on ${opts.resetsOn}` : "";
+  if (opts.inTrial) {
+    return `${exhausted ? "From now on" : "Once it runs out"}, usage past the allowance is not billed during your trial, but it counts toward your spending limit and pauses when the limit is reached. Upgrade your plan for a larger allowance.`;
+  }
   if (opts.billsOverage) {
     // True with or without a hard limit on the account: overage bills either
     // way, and only an account with a limit pauses at it
@@ -634,7 +642,7 @@ export const allowanceWarningTemplate = (
       You've used ${used} the ${label} included in your ${product}plan this
       period. ${allowanceOutcome(opts, false)}
     </p>
-    ${cta(opts.manageBillingUrl, opts.billsOverage ? "Review plan" : "Upgrade plan")}`,
+    ${cta(opts.manageBillingUrl, opts.billsOverage || opts.inTrial ? "Review plan" : "Upgrade plan")}`,
       opts.manageBillingUrl,
     ),
   });
@@ -657,7 +665,7 @@ export const allowanceExhaustedTemplate = (
       You've used all of the ${label} included in your ${product}plan this
       period. ${allowanceOutcome(opts, true)}
     </p>
-    ${cta(opts.manageBillingUrl, opts.billsOverage ? "Review plan" : "Upgrade plan")}`,
+    ${cta(opts.manageBillingUrl, opts.billsOverage || opts.inTrial ? "Review plan" : "Upgrade plan")}`,
       opts.manageBillingUrl,
     ),
   });
