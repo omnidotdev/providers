@@ -173,6 +173,11 @@ interface AllowanceAlertOptions {
      * limit, when the account has one) instead of stopping at the allowance
      */
     billsOverage?: boolean;
+    /**
+     * The workspace is in a trial: usage past the allowance is not billed but
+     * still counts toward its spending limit. Takes precedence over billsOverage
+     */
+    inTrial?: boolean;
     /** When the allowance resets, e.g. "December 1, 2026" */
     resetsOn?: string;
     /** Where to upgrade the plan or review billing */

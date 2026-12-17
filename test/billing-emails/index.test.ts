@@ -259,6 +259,35 @@ describe("allowance alert templates", () => {
     );
   });
 
+  it("a trial says usage past the allowance is not billed", () => {
+    const warning = allowanceWarningTemplate({
+      productName: "Fractal",
+      allowance: "bandwidth",
+      percentUsed: 80,
+      inTrial: true,
+      resetsOn: "January 1, 2027",
+      manageBillingUrl: "https://example.com/billing",
+    });
+    expect(warning.html).toContain(
+      "Once it runs out, usage past the allowance is not billed during your trial",
+    );
+    expect(warning.html).toContain("counts toward your spending limit");
+    expect(warning.html).not.toContain("billed as overage");
+    expect(warning.html).toContain("Review plan");
+
+    const exhausted = allowanceExhaustedTemplate({
+      productName: "Fractal",
+      allowance: "bandwidth",
+      inTrial: true,
+      // A trial never bills overage, whatever the plan does after it
+      billsOverage: true,
+    });
+    expect(exhausted.html).toContain(
+      "From now on, usage past the allowance is not billed during your trial",
+    );
+    expect(exhausted.html).not.toContain("billed as overage");
+  });
+
   it("bandwidth on a plan without overage pauses the services", () => {
     const { html } = allowanceExhaustedTemplate({
       productName: "Fractal",
