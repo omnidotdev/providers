@@ -46,6 +46,40 @@ var softwareApplicationJsonLd = ({
   operatingSystem: "Web",
   publisher: OMNI_ORGANIZATION_JSONLD
 });
+// src/seo/lowercaseUrl.ts
+var ORIGIN = /^[a-z][a-z\d+.-]*:\/\/[^/?#]*/i;
+var lowercaseSegment = (segment) => segment.replace(/%[\dA-Fa-f]{2}|[A-Z]/g, (match) => match.startsWith("%") ? match : match.toLowerCase());
+var lowercaseRedirect = (url, { segments = [0] } = {}) => {
+  const origin = url.match(ORIGIN)?.[0] ?? "";
+  const rest = url.slice(origin.length);
+  const end = rest.search(/[?#]/);
+  const path = end === -1 ? rest : rest.slice(0, end);
+  const tail = end === -1 ? "" : rest.slice(end);
+  const parts = path.split("/");
+  let changed = false;
+  for (const index of segments) {
+    const at = index + 1;
+    const part = parts[at];
+    if (index < 0 || part === undefined)
+      continue;
+    const lower = lowercaseSegment(part);
+    if (lower !== part) {
+      parts[at] = lower;
+      changed = true;
+    }
+  }
+  return changed ? `${origin}${parts.join("/")}${tail}` : null;
+};
+var createLowercaseRedirect = ({
+  redirect,
+  segments
+}) => {
+  return ({ location }) => {
+    const href = lowercaseRedirect(location.href, { segments });
+    if (href)
+      throw redirect({ href, statusCode: 301 });
+  };
+};
 // src/seo/robots.ts
 var CACHE_ROBOTS = "public, max-age=3600";
 var isRootPath = (value) => value.startsWith("/") && !value.startsWith("//");
@@ -239,10 +273,12 @@ export {
   buildRobotsTxt,
   buildSitemapIndex,
   buildUrlset,
+  createLowercaseRedirect,
   createRobotsHandler,
   createSitemapHandler,
   escapeXml,
   jsonLdScript,
+  lowercaseRedirect,
   parseSitemapPage,
   renderSitemap,
   serializeJsonLd,
