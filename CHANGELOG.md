@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.35.0
+
+### Minor Changes
+
+- [#210](https://github.com/omnidotdev/providers/pull/210) [`c1ffe74`](https://github.com/omnidotdev/providers/commit/c1ffe74e8c5e3de8f2e363f6695942007839902e) Thanks [@coopbri](https://github.com/coopbri)! - Add `lowercaseRedirect` and `createLowercaseRedirect` to `@omnidotdev/providers/seo`, which send an address with capitals in its handle or slug segments to the lowercase form while leaving keys, IDs, the query string, and the fragment as sent.
+
 ## 0.34.0
 
 ### Minor Changes
