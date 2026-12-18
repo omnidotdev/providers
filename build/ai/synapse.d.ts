@@ -192,6 +192,11 @@ export interface SynapseResult {
      */
     chargeId: string | null;
 }
+/**
+ * Request header carrying the end user's Omni access token, from which Synapse
+ * reads their "Help improve Omni's AI" choice
+ */
+export declare const SYNAPSE_USER_TOKEN_HEADER = "x-omni-user-token";
 export interface SynapseClientConfig {
     /** Synapse gateway base URL (e.g. https://gateway.synapse.omni.dev), no trailing slash required. */
     baseUrl: string;
@@ -233,6 +238,14 @@ export interface SynapseMessagesInput {
     maxTokens: number;
     /** Per-request key (BYOK), used instead of the configured key when present. */
     apiKey?: string;
+    /**
+     * The signed-in end user's own Omni (Gatekeeper) access token, sent as
+     * `x-omni-user-token`. Synapse verifies it and, only when the user turned on
+     * "Help improve Omni's AI", keeps this call's prompt and output for training
+     * Omni's own models. Pass it for every call made on a user's behalf; omit it
+     * for system calls. It never authenticates the call (the key does)
+     */
+    userToken?: string;
     /**
      * Anthropic `output_config`, passed through unchanged: `format` (a JSON
      * schema the response must follow, i.e. structured output) and `effort`

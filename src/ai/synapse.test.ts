@@ -274,6 +274,31 @@ describe("createSynapseClient.messages", () => {
     expect(headers.authorization).toBe("Bearer byok-key");
   });
 
+  test("forwards the end user's token only when given", async () => {
+    const { fetchImpl, calls } = makeFetch({ body: OK_BODY });
+    const client = createSynapseClient({
+      baseUrl: "https://g",
+      apiKey: "server-key",
+      model: "m",
+      fetchImpl,
+    });
+
+    await client.messages({ system: "", messages: [], maxTokens: 10 });
+    await client.messages({
+      system: "",
+      messages: [],
+      maxTokens: 10,
+      userToken: "user-access-token",
+    });
+
+    const without = calls[0]!.init!.headers as Record<string, string>;
+    const withToken = calls[1]!.init!.headers as Record<string, string>;
+    expect("x-omni-user-token" in without).toBe(false);
+    expect(withToken["x-omni-user-token"]).toBe("user-access-token");
+    // the key still authenticates the call
+    expect(withToken.authorization).toBe("Bearer server-key");
+  });
+
   test("estimates cost from the rate when Synapse reports none", async () => {
     const { fetchImpl } = makeFetch({ body: OK_BODY });
     const client = createSynapseClient({
