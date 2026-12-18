@@ -114,6 +114,7 @@ var costHeader = (headers, name) => {
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? value : null;
 };
+var SYNAPSE_USER_TOKEN_HEADER = "x-omni-user-token";
 var estimateSynapseCostCents = (inputTokens, outputTokens, rate) => inputTokens / 1e6 * rate.inputCentsPerMTok + outputTokens / 1e6 * rate.outputCentsPerMTok;
 var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var toGatewayMessages = (messages) => messages.flatMap((message) => {
@@ -178,7 +179,10 @@ var createSynapseClient = (config) => {
             "content-type": "application/json",
             "x-api-key": key,
             authorization: `Bearer ${key}`,
-            "anthropic-version": anthropicVersion
+            "anthropic-version": anthropicVersion,
+            ...input.userToken && {
+              [SYNAPSE_USER_TOKEN_HEADER]: input.userToken
+            }
           },
           body: JSON.stringify({
             model: config.model,
@@ -227,6 +231,7 @@ var createSynapseClient = (config) => {
 export {
   SYNAPSE_CHARGE_HEADER,
   SYNAPSE_COST_HEADERS,
+  SYNAPSE_USER_TOKEN_HEADER,
   SynapseProvisionError,
   SynapseRequestError,
   SynapseScopeError,

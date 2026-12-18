@@ -6,6 +6,7 @@ export {
 export {
   SYNAPSE_CHARGE_HEADER,
   SYNAPSE_COST_HEADERS,
+  SYNAPSE_USER_TOKEN_HEADER,
   SynapseRequestError,
   createSynapseClient,
   estimateSynapseCostCents,
