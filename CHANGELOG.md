@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.36.0
+
+### Minor Changes
+
+- [#212](https://github.com/omnidotdev/providers/pull/212) [`25f3ace`](https://github.com/omnidotdev/providers/commit/25f3aceb1c110f7235cef27a1c5fdf271124b3ce) Thanks [@coopbri](https://github.com/coopbri)! - The Synapse client can now pass the signed-in user's Omni access token with each call, so the gateway can honor their "Help improve Omni's AI" choice.
+
 ## 0.35.0
 
 ### Minor Changes
