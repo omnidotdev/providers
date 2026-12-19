@@ -6,7 +6,7 @@ import {
   ACCESS_TOKEN_REFUSAL,
   AccessTokenRefusedError,
 } from "./accessTokenRefused";
-import { resolveAccessToken } from "./resolve";
+import { resetMissingAudienceWarning, resolveAccessToken } from "./resolve";
 import { isAccessTokenRejected } from "./userInfoError";
 
 import type { JWTPayload, JWTVerifyGetKey } from "jose";
@@ -216,22 +216,101 @@ describe("resolveAccessToken", () => {
     });
 
     it("warns once and keeps the issuer-only check when no audience is set", async () => {
+      resetMissingAudienceWarning();
       const warn = spyOn(console, "warn").mockImplementation(() => {});
       const idp = fakeIdp();
       const token = await accessToken({ aud: [OTHER_RESOURCE, USERINFO] });
+      const legacy = config(idp.doFetch, { audience: undefined });
 
-      const claims = await resolveAccessToken(
-        token,
-        config(idp.doFetch, { audience: [] }),
-      );
-      await resolveAccessToken(
-        token,
-        config(idp.doFetch, { audience: undefined as never }),
-      );
+      const claims = await resolveAccessToken(token, legacy);
+      await resolveAccessToken(token, legacy);
 
       expect(claims.sub).toBe("user-1");
       expect(warn).toHaveBeenCalledTimes(1);
       warn.mockRestore();
+    });
+
+    it("refuses every JWT when the audience is set but names nothing", async () => {
+      for (const audience of ["", "/", [""], []]) {
+        const idp = fakeIdp();
+
+        await expectRefused(
+          resolveAccessToken(
+            await accessToken(),
+            config(idp.doFetch, { audience }),
+          ),
+          ACCESS_TOKEN_REFUSAL.invalidAudience,
+        );
+        expect(idp.calls).toHaveLength(0);
+      }
+    });
+
+    it("accepts an RFC 9068 at+jwt token type", async () => {
+      const idp = fakeIdp();
+      const token = await sign(
+        {
+          iss: ISSUER,
+          sub: "user-1",
+          aud: RESOURCE,
+          scope: "openid",
+        },
+        "at+jwt",
+      );
+
+      expect((await resolveAccessToken(token, config(idp.doFetch))).sub).toBe(
+        "user-1",
+      );
+    });
+
+    it("reads an expired, badly signed or malformed JWT as refused", async () => {
+      const other = await generateKeyPair("RS256");
+      const expired = await new SignJWT({
+        iss: ISSUER,
+        sub: "user-1",
+        aud: RESOURCE,
+        scope: "openid",
+      })
+        .setProtectedHeader({ alg: "RS256", kid: "k1" })
+        .setIssuedAt(Math.floor(Date.now() / 1000) - 7200)
+        .setExpirationTime(Math.floor(Date.now() / 1000) - 3600)
+        .sign(privateKey);
+      const forged = await new SignJWT({
+        iss: ISSUER,
+        sub: "user-1",
+        aud: RESOURCE,
+        scope: "openid",
+      })
+        .setProtectedHeader({ alg: "RS256", kid: "k1" })
+        .setExpirationTime("10m")
+        .sign(other.privateKey);
+      const noSub = await accessToken({ sub: undefined });
+
+      for (const token of [expired, forged, "not.a.jwt", noSub]) {
+        const idp = fakeIdp();
+        await expectRefused(
+          resolveAccessToken(token, config(idp.doFetch)),
+          ACCESS_TOKEN_REFUSAL.invalidToken,
+        );
+        expect(idp.calls).toHaveLength(0);
+      }
+    });
+
+    it("treats an unreadable key set as an outage, not a refusal", async () => {
+      const idp = fakeIdp();
+      const outage = Object.assign(new Error("JWKS timeout"), {
+        code: "ERR_JWKS_TIMEOUT",
+      });
+      const failingJwks = (async () => {
+        throw outage;
+      }) as unknown as JWTVerifyGetKey;
+
+      const err = await resolveAccessToken(
+        await accessToken(),
+        config(idp.doFetch, { jwks: failingJwks }),
+      ).catch((e: unknown) => e);
+
+      expect(err).toBe(outage);
+      expect(isAccessTokenRejected(err)).toBe(false);
     });
   });
 
@@ -245,6 +324,16 @@ describe("resolveAccessToken", () => {
 
       expect(claims.sub).toBe("user-1");
       expect(idp.calls.map((c) => c.url)).toEqual([USERINFO]);
+    });
+
+    it("passes a userinfo refusal of an opaque token through as rejected", async () => {
+      const idp = fakeIdp({ userinfoStatus: 401 });
+      const err = await resolveAccessToken(
+        "opaque-token",
+        config(idp.doFetch),
+      ).catch((e: unknown) => e);
+
+      expect(isAccessTokenRejected(err)).toBe(true);
     });
 
     it("refuses every opaque token when the API takes only JWTs", async () => {
@@ -302,6 +391,91 @@ describe("resolveAccessToken", () => {
         ACCESS_TOKEN_REFUSAL.inactive,
       );
       expect(idp.calls.map((c) => c.url)).toEqual([INTROSPECT]);
+    });
+
+    it("refuses an introspection answer for another client or without a subject", async () => {
+      const rule = {
+        introspection: { clients: [{ clientId: "app", clientSecret: "s1" }] },
+      };
+      const answers = [
+        { active: true, sub: "user-1", client_id: "someone-else" },
+        { active: true, client_id: "app" },
+      ];
+
+      for (const answer of answers) {
+        const doFetch = (async () =>
+          Response.json(answer)) as unknown as typeof fetch;
+        await expect(
+          resolveAccessToken(
+            "opaque-token",
+            config(doFetch, { opaqueTokens: rule }),
+          ),
+        ).rejects.toBeInstanceOf(AccessTokenRefusedError);
+      }
+    });
+
+    it("fails loudly, not as a refusal, when the API's own client is refused", async () => {
+      const doFetch = (async () =>
+        new Response("bad client", { status: 401 })) as unknown as typeof fetch;
+
+      const err = await resolveAccessToken(
+        "opaque-token",
+        config(doFetch, {
+          opaqueTokens: {
+            introspection: {
+              clients: [{ clientId: "app", clientSecret: "x" }],
+            },
+          },
+        }),
+      ).catch((e: unknown) => e);
+
+      expect(isAccessTokenRejected(err)).toBe(false);
+      expect((err as { status?: number }).status).toBe(500);
+    });
+
+    it("lets an introspection network failure through as an outage", async () => {
+      const doFetch = (async () => {
+        throw new TypeError("fetch failed");
+      }) as unknown as typeof fetch;
+
+      const err = await resolveAccessToken(
+        "opaque-token",
+        config(doFetch, {
+          opaqueTokens: {
+            introspection: {
+              clients: [{ clientId: "app", clientSecret: "s" }],
+            },
+          },
+        }),
+      ).catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(TypeError);
+      expect(isAccessTokenRejected(err)).toBe(false);
+    });
+
+    it("refuses when introspection and userinfo disagree on the subject", async () => {
+      const idp = fakeIdp({ activeFor: "app" });
+      const doFetch = (async (
+        input: string | URL | Request,
+        init?: RequestInit,
+      ) =>
+        String(input) === USERINFO
+          ? Response.json({ sub: "user-2" })
+          : idp.doFetch(input, init)) as typeof fetch;
+
+      await expectRefused(
+        resolveAccessToken(
+          "opaque-token",
+          config(doFetch, {
+            opaqueTokens: {
+              introspection: {
+                clients: [{ clientId: "app", clientSecret: "s" }],
+              },
+            },
+          }),
+        ),
+        ACCESS_TOKEN_REFUSAL.subjectMismatch,
+      );
     });
   });
 });

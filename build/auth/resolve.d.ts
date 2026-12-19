@@ -38,10 +38,11 @@ type ResolveAccessTokenConfig = VerifyAccessTokenConfig & {
      * is refused, never retried against userinfo, which refuses tokens minted for
      * another API or for an MCP server, and ID tokens. An API whose clients get
      * no JWT yet still sets its own API URL, so it refuses every other API's JWT.
-     * Leaving it empty is deprecated: it accepts any Gatekeeper JWT and logs a
-     * warning, and a later release refuses every JWT instead
+     * A value that names nothing (`""`, `[]`) refuses every JWT. Omitting it is
+     * deprecated: it accepts any Gatekeeper JWT and logs a warning, and a later
+     * release refuses every JWT instead
      */
-    audience: string | readonly string[];
+    audience?: string | readonly string[];
     /** How an opaque access token is checked (defaults to `"userinfo"`) */
     opaqueTokens?: OpaqueTokenRule;
     /** Key set override (tests, or a key set the caller already holds) */
@@ -49,6 +50,8 @@ type ResolveAccessTokenConfig = VerifyAccessTokenConfig & {
     /** Fetch override (tests) */
     fetch?: typeof fetch;
 };
+/** Let the next call without an audience warn again (tests) */
+declare const resetMissingAudienceWarning: () => void;
 /**
  * Fetch user claims from the IDP's userinfo endpoint.
  * Validates opaque tokens and enriches JWT claims.
@@ -73,4 +76,4 @@ declare function fetchUserInfo(token: string, userinfoUrl: string, doFetch?: typ
  */
 declare function resolveAccessToken(token: string, config: ResolveAccessTokenConfig): Promise<UserInfoClaims>;
 export type { IntrospectionClient, OpaqueTokenIntrospection, OpaqueTokenRule, ResolveAccessTokenConfig, };
-export { fetchUserInfo, resolveAccessToken };
+export { fetchUserInfo, resetMissingAudienceWarning, resolveAccessToken };

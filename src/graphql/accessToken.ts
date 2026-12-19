@@ -1,5 +1,13 @@
 import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify } from "jose";
 
+import {
+  hasAcceptedAudience,
+  hasScopeClaim,
+  isAccessTokenType,
+  isTokenFault,
+  normalizeIdentifier,
+  toAudienceList,
+} from "../auth/accessTokenChecks";
 import { AuthenticationError, createAuthQueryClient } from "./authentication";
 
 import type { QueryClient } from "@tanstack/query-core";
@@ -78,9 +86,6 @@ const ACCESS_TOKEN_ERROR = {
  */
 const OUTAGE_GRACE_MS = 5 * 60_000;
 
-/** Compare URLs and identifiers without a trailing slash */
-const normalize = (value: string): string => value.replace(/\/+$/, "");
-
 /** Whether a bearer token is a JWT (three dot-separated parts) */
 const isJwtFormat = (token: string): boolean => token.split(".").length === 3;
 
@@ -94,16 +99,10 @@ const isJwtFormat = (token: string): boolean => token.split(".").length === 3;
 const createAccessTokenVerifier = (
   config: AccessTokenVerifierConfig,
 ): AccessTokenVerifier => {
-  const baseUrl = normalize(config.authBaseUrl);
+  const baseUrl = normalizeIdentifier(config.authBaseUrl);
   const issuer = config.issuer ?? baseUrl;
   const userinfoUrl = config.userinfoUrl ?? `${baseUrl}/oauth2/userinfo`;
-  const audiences = (
-    typeof config.audience === "string"
-      ? [config.audience]
-      : [...(config.audience ?? [])]
-  )
-    .map(normalize)
-    .filter((value) => value.length > 0);
+  const audiences = toAudienceList(config.audience ?? []);
   const queryClient = config.queryClient ?? createAuthQueryClient();
   const doFetch = config.fetch ?? fetch;
 
@@ -122,17 +121,36 @@ const createAccessTokenVerifier = (
       );
     }
 
+    let typ: string | undefined;
+    try {
+      ({ typ } = decodeProtectedHeader(token));
+    } catch {
+      throw new AuthenticationError(
+        "Access token is malformed",
+        ACCESS_TOKEN_ERROR.invalidToken,
+      );
+    }
+
+    if (!isAccessTokenType(typ)) {
+      throw new AuthenticationError(
+        `Unexpected token type ${typ}`,
+        ACCESS_TOKEN_ERROR.invalidToken,
+      );
+    }
+
     let payload: JWTPayload;
     try {
-      // RFC 9068 access tokens may carry `typ: at+jwt`; any other explicit
-      // token type is not an access token
-      const { typ } = decodeProtectedHeader(token);
-      if (typ !== undefined && !/^(at\+)?jwt$/i.test(typ)) {
-        throw new Error(`Unexpected token type ${typ}`);
+      ({ payload } = await jwtVerify(token, getJwks(), { issuer }));
+    } catch (err) {
+      // A key set the identity provider cannot serve is an outage, not a bad
+      // token, so it must not sign anyone out
+      if (!isTokenFault(err)) {
+        throw new AuthenticationError(
+          "Identity provider signing keys are unavailable",
+          ACCESS_TOKEN_ERROR.userinfoUnavailable,
+        );
       }
 
-      ({ payload } = await jwtVerify(token, getJwks(), { issuer }));
-    } catch {
       throw new AuthenticationError(
         "Access token signature, issuer or expiry is invalid",
         ACCESS_TOKEN_ERROR.invalidToken,
@@ -146,12 +164,7 @@ const createAccessTokenVerifier = (
       );
     }
 
-    const tokenAudiences = (
-      Array.isArray(payload.aud) ? payload.aud : [payload.aud]
-    )
-      .filter((value): value is string => typeof value === "string")
-      .map(normalize);
-    if (!tokenAudiences.some((value) => audiences.includes(value))) {
+    if (!hasAcceptedAudience(payload, audiences)) {
       throw new AuthenticationError(
         "Access token audience is not accepted by this API",
         ACCESS_TOKEN_ERROR.invalidAudience,
@@ -160,7 +173,7 @@ const createAccessTokenVerifier = (
 
     // An ID token never carries `scope`; an access token always does. This
     // holds even if an OAuth client id were ever equal to a resource URL
-    if (typeof payload.scope !== "string") {
+    if (!hasScopeClaim(payload)) {
       throw new AuthenticationError(
         "Token is not an access token",
         ACCESS_TOKEN_ERROR.notAccessToken,

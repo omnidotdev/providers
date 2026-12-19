@@ -1,5 +1,7 @@
 /** Why `resolveAccessToken` refused a token */
 const ACCESS_TOKEN_REFUSAL = {
+  /** A JWT that is malformed, expired, badly signed or from another issuer */
+  invalidToken: "INVALID_TOKEN",
   /** A JWT whose `aud` names none of the API's audiences */
   invalidAudience: "INVALID_TOKEN_AUDIENCE",
   /** A JWT with no `scope` claim, such as an ID token */

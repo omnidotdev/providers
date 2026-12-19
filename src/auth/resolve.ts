@@ -1,6 +1,14 @@
 import { decodeProtectedHeader, jwtVerify } from "jose";
 
 import {
+  hasAcceptedAudience,
+  hasScopeClaim,
+  isAccessTokenType,
+  isTokenFault,
+  normalizeIdentifier,
+  toAudienceList,
+} from "./accessTokenChecks";
+import {
   ACCESS_TOKEN_REFUSAL,
   AccessTokenRefusedError,
 } from "./accessTokenRefused";
@@ -51,10 +59,11 @@ type ResolveAccessTokenConfig = VerifyAccessTokenConfig & {
    * is refused, never retried against userinfo, which refuses tokens minted for
    * another API or for an MCP server, and ID tokens. An API whose clients get
    * no JWT yet still sets its own API URL, so it refuses every other API's JWT.
-   * Leaving it empty is deprecated: it accepts any Gatekeeper JWT and logs a
-   * warning, and a later release refuses every JWT instead
+   * A value that names nothing (`""`, `[]`) refuses every JWT. Omitting it is
+   * deprecated: it accepts any Gatekeeper JWT and logs a warning, and a later
+   * release refuses every JWT instead
    */
-  audience: string | readonly string[];
+  audience?: string | readonly string[];
   /** How an opaque access token is checked (defaults to `"userinfo"`) */
   opaqueTokens?: OpaqueTokenRule;
   /** Key set override (tests, or a key set the caller already holds) */
@@ -63,18 +72,23 @@ type ResolveAccessTokenConfig = VerifyAccessTokenConfig & {
   fetch?: typeof fetch;
 };
 
-/** Compare URLs and identifiers without a trailing slash */
-const normalize = (value: string): string => value.replace(/\/+$/, "");
-
-/** Accepted audiences, normalized, empty values dropped */
+/**
+ * Accepted audiences, normalized. `null` only when no audience was passed at
+ * all (the deprecated issuer-only path); a value that normalizes to nothing
+ * (an unset env var, `""`, `"/"`) is an empty list, which refuses every JWT
+ * rather than failing open
+ */
 const toAudiences = (
   audience: string | readonly string[] | undefined,
-): string[] =>
-  (typeof audience === "string" ? [audience] : [...(audience ?? [])])
-    .map(normalize)
-    .filter((value) => value.length > 0);
+): string[] | null =>
+  audience === undefined ? null : toAudienceList(audience);
 
 let warnedMissingAudience = false;
+
+/** Let the next call without an audience warn again (tests) */
+const resetMissingAudienceWarning = (): void => {
+  warnedMissingAudience = false;
+};
 
 /**
  * Fetch user claims from the IDP's userinfo endpoint.
@@ -107,44 +121,67 @@ async function fetchUserInfo(
 async function verifyJwtAccessToken(
   token: string,
   config: ResolveAccessTokenConfig,
-  audiences: readonly string[],
+  audiences: readonly string[] | null,
 ): Promise<JWTPayload> {
-  // RFC 9068 access tokens may carry `typ: at+jwt`; any other explicit token
-  // type is not an access token
-  const { typ } = decodeProtectedHeader(token);
-  if (typ !== undefined && !/^(at\+)?jwt$/i.test(typ)) {
+  let typ: string | undefined;
+  try {
+    ({ typ } = decodeProtectedHeader(token));
+  } catch {
+    throw new AccessTokenRefusedError(
+      "Access token is malformed",
+      ACCESS_TOKEN_REFUSAL.invalidToken,
+    );
+  }
+
+  if (!isAccessTokenType(typ)) {
     throw new AccessTokenRefusedError(
       `Unexpected token type ${typ}`,
       ACCESS_TOKEN_REFUSAL.notAccessToken,
     );
   }
 
-  const { payload } = await jwtVerify(
-    token,
-    config.jwks ?? getJWKS(config.authBaseUrl),
-    { issuer: config.issuer ?? config.authBaseUrl },
-  );
+  // A configured audience that names nothing refuses every JWT
+  if (audiences !== null && audiences.length === 0) {
+    throw new AccessTokenRefusedError(
+      "This API accepts no JWT access tokens",
+      ACCESS_TOKEN_REFUSAL.invalidAudience,
+    );
+  }
+
+  let payload: JWTPayload;
+  try {
+    ({ payload } = await jwtVerify(
+      token,
+      config.jwks ?? getJWKS(config.authBaseUrl),
+      { issuer: config.issuer ?? config.authBaseUrl },
+    ));
+  } catch (err) {
+    if (!isTokenFault(err)) throw err;
+
+    throw new AccessTokenRefusedError(
+      "Access token signature, issuer or expiry is invalid",
+      ACCESS_TOKEN_REFUSAL.invalidToken,
+    );
+  }
 
   if (!payload.sub) {
-    throw new Error("Missing required 'sub' claim");
+    throw new AccessTokenRefusedError(
+      "Missing required 'sub' claim",
+      ACCESS_TOKEN_REFUSAL.invalidToken,
+    );
   }
 
   // Deprecated: no audience configured keeps the old issuer-only check
-  if (audiences.length === 0) return payload;
+  if (audiences === null) return payload;
 
-  const tokenAudiences = (
-    Array.isArray(payload.aud) ? payload.aud : [payload.aud]
-  )
-    .filter((value): value is string => typeof value === "string")
-    .map(normalize);
-  if (!tokenAudiences.some((value) => audiences.includes(value))) {
+  if (!hasAcceptedAudience(payload, audiences)) {
     throw new AccessTokenRefusedError(
       "Access token audience is not accepted by this API",
       ACCESS_TOKEN_REFUSAL.invalidAudience,
     );
   }
 
-  if (typeof payload.scope !== "string") {
+  if (!hasScopeClaim(payload)) {
     throw new AccessTokenRefusedError(
       "Token is not an access token",
       ACCESS_TOKEN_REFUSAL.notAccessToken,
@@ -155,23 +192,36 @@ async function verifyJwtAccessToken(
 }
 
 /**
+ * HTTP Basic credentials for a client, form-encoding the id and secret first
+ * (RFC 6749 section 2.3.1). Built from UTF-8 bytes so `btoa` never throws
+ */
+const basicAuth = (client: IntrospectionClient): string => {
+  const raw = `${encodeURIComponent(client.clientId)}:${encodeURIComponent(client.clientSecret)}`;
+
+  return `Basic ${btoa(String.fromCharCode(...new TextEncoder().encode(raw)))}`;
+};
+
+/**
  * Introspect an opaque token as each of the API's clients in turn, refusing it
- * unless one of them sees it active
- * @returns The introspected subject, when Gatekeeper reports one
+ * unless one of them sees it active. A client whose own credentials are
+ * refused stops the loop with a 500: a misconfigured API should fail loudly,
+ * not quietly refuse every token
+ * @returns The introspected subject
  */
 async function introspectOpaqueToken(
   token: string,
   rule: OpaqueTokenIntrospection["introspection"],
   config: ResolveAccessTokenConfig,
-): Promise<string | undefined> {
-  const url = rule.url ?? `${normalize(config.authBaseUrl)}/oauth2/introspect`;
+): Promise<string> {
+  const url =
+    rule.url ?? `${normalizeIdentifier(config.authBaseUrl)}/oauth2/introspect`;
   const doFetch = config.fetch ?? fetch;
 
   for (const client of rule.clients) {
     const response = await doFetch(url, {
       method: "POST",
       headers: {
-        Authorization: `Basic ${btoa(`${client.clientId}:${client.clientSecret}`)}`,
+        Authorization: basicAuth(client),
         "Content-Type": "application/x-www-form-urlencoded",
       },
       body: new URLSearchParams({
@@ -193,8 +243,23 @@ async function introspectOpaqueToken(
     const result = (await response.json()) as {
       active?: boolean;
       sub?: string;
+      client_id?: string;
     };
-    if (result.active === true) return result.sub;
+
+    // Gatekeeper already scopes the answer to the authenticating client; check
+    // it here too, and require a subject so the userinfo match always runs
+    if (
+      result.active === true &&
+      (result.client_id === undefined || result.client_id === client.clientId)
+    ) {
+      if (typeof result.sub !== "string" || result.sub.length === 0) {
+        throw new AccessTokenRefusedError(
+          "Introspection returned no subject",
+          ACCESS_TOKEN_REFUSAL.inactive,
+        );
+      }
+      return result.sub;
+    }
   }
 
   throw new AccessTokenRefusedError(
@@ -226,7 +291,7 @@ async function resolveAccessToken(
 ): Promise<UserInfoClaims> {
   const audiences = toAudiences(config.audience);
 
-  if (audiences.length === 0 && !warnedMissingAudience) {
+  if (audiences === null && !warnedMissingAudience) {
     warnedMissingAudience = true;
     console.warn(
       "[auth] resolveAccessToken called without an audience: any Gatekeeper JWT is accepted, including tokens minted for other APIs. Set `audience` to this API's resource; a later release refuses every JWT when it is unset",
@@ -276,4 +341,4 @@ export type {
   OpaqueTokenRule,
   ResolveAccessTokenConfig,
 };
-export { fetchUserInfo, resolveAccessToken };
+export { fetchUserInfo, resetMissingAudienceWarning, resolveAccessToken };
