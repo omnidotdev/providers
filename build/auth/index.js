@@ -4655,13 +4655,18 @@ var createAccessTokenVerifier = (config) => {
   const logger = config.logger ?? console;
   const clientIds = (typeof config.clientIds === "string" ? config.clientIds.split(",") : [...config.clientIds ?? []]).map((value) => value.trim()).filter((value) => value.length > 0);
   const anyOpaqueClient = clientIds.length === 0 && config.opaqueClients === "any";
+  const opaqueUnbound = anyOpaqueClient || clientIds.length === 0 && config.mode === undefined;
   const opted = config.mode !== undefined || config.clientIds !== undefined || config.opaqueClients !== undefined;
   if (opted) {
     logger.info(`[auth] Access token check: mode=${mode} audiences=${audiences.join(",") || "(none, every JWT refused)"} clients=${clientIds.join(",") || (anyOpaqueClient ? "(any)" : "(none)")}`);
   }
   if (clientIds.length === 0 && !anyOpaqueClient) {
     if (mode === "enforce") {
-      (logger.error ?? logger.warn)(`[auth] AUTH_CLIENT_IDS is not set, so every opaque access token is refused (enforce mode). Set it to this API's sign-in client ids, or pass opaqueClients: "any" for an API with no client of its own`);
+      const message = config.mode === "enforce" ? `[auth] AUTH_CLIENT_IDS is not set, so every opaque access token is refused (enforce mode). Set it to this API's sign-in client ids, or pass opaqueClients: "any" for an API with no client of its own` : `[auth] AUTH_CLIENT_IDS is not set, so opaque access tokens from any client are accepted. Set it to this API's sign-in client ids, or pass opaqueClients: "any" for an API with no client of its own; with mode "enforce" they are refused`;
+      if (logger.error)
+        logger.error(message);
+      else
+        logger.warn(message);
     } else {
       logger.warn("[auth] AUTH_CLIENT_IDS is not set: opaque access tokens are logged now and refused once this API enforces");
     }
@@ -4840,12 +4845,12 @@ var createAccessTokenVerifier = (config) => {
   };
   const verify = async (token) => {
     if (!isJwtFormat(token)) {
-      if (clientIds.length === 0 && !anyOpaqueClient && mode === "enforce") {
+      if (clientIds.length === 0 && !opaqueUnbound && mode === "enforce") {
         throw new PolicyRefusal("This API names no sign-in client, so it accepts no opaque access tokens", ACCESS_TOKEN_ERROR.invalidClient);
       }
       const claims = await readClaims(token);
       const azp = claims.azp;
-      if (!anyOpaqueClient && (typeof azp !== "string" || !clientIds.includes(azp))) {
+      if (!opaqueUnbound && (typeof azp !== "string" || !clientIds.includes(azp))) {
         applyPolicy(token, new PolicyRefusal("Access token was not issued to this API's client", ACCESS_TOKEN_ERROR.invalidClient), undefined, azp);
       }
       return { claims, jwt: null };
@@ -4855,9 +4860,16 @@ var createAccessTokenVerifier = (config) => {
       jwt = await verifyJwtWithGrace(token);
     } catch (err) {
       if (mode === "log" && (err instanceof SigningKeysUnavailable || err instanceof UnknownSigningKey)) {
-        const { payload } = readUnverifiedJwt(token);
+        const { payload, typ } = readUnverifiedJwt(token);
         const claims = await readClaims(token);
         warnOutage("[auth] Signing key unavailable or unknown, the token was checked by userinfo alone (log mode)");
+        try {
+          checkPolicy(payload, typ);
+        } catch (policy) {
+          if (!(policy instanceof PolicyRefusal))
+            throw policy;
+          warnOnce(policy.code, payload.aud, payload.azp);
+        }
         if (typeof payload.sub === "string" && payload.sub !== claims.sub) {
           warnOnce(ACCESS_TOKEN_ERROR.subjectMismatch, payload.aud, payload.azp);
         }

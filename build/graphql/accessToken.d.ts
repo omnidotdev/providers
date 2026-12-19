@@ -75,7 +75,12 @@ type AccessTokenMode = "log" | "enforce";
 type VerifiedAccessToken = {
     /** Userinfo claims for the token, the authoritative identity */
     claims: UserInfoClaims;
-    /** Verified JWT payload, or null for an opaque token */
+    /**
+     * The JWT payload, or null for an opaque token. Signature-verified, except
+     * in `log` mode when the signing key was unavailable or unknown: then it is
+     * decoded only (algorithm, issuer and validity period checked) and the
+     * token was accepted by userinfo
+     */
     jwt: JWTPayload | null;
 };
 type AccessTokenVerifier = {

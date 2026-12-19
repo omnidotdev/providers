@@ -97,7 +97,12 @@ type AccessTokenMode = "log" | "enforce";
 type VerifiedAccessToken = {
   /** Userinfo claims for the token, the authoritative identity */
   claims: UserInfoClaims;
-  /** Verified JWT payload, or null for an opaque token */
+  /**
+   * The JWT payload, or null for an opaque token. Signature-verified, except
+   * in `log` mode when the signing key was unavailable or unknown: then it is
+   * decoded only (algorithm, issuer and validity period checked) and the
+   * token was accepted by userinfo
+   */
   jwt: JWTPayload | null;
 };
 
@@ -244,6 +249,11 @@ const createAccessTokenVerifier = (
 
   const anyOpaqueClient =
     clientIds.length === 0 && config.opaqueClients === "any";
+  // Refusing opaque tokens from unnamed clients needs an explicit `enforce`:
+  // a caller that leaves `mode` unset keeps accepting them (loudly), so a
+  // dependency bump alone never signs its users out
+  const opaqueUnbound =
+    anyOpaqueClient || (clientIds.length === 0 && config.mode === undefined);
   const opted =
     config.mode !== undefined ||
     config.clientIds !== undefined ||
@@ -258,9 +268,13 @@ const createAccessTokenVerifier = (
   }
   if (clientIds.length === 0 && !anyOpaqueClient) {
     if (mode === "enforce") {
-      (logger.error ?? logger.warn)(
-        '[auth] AUTH_CLIENT_IDS is not set, so every opaque access token is refused (enforce mode). Set it to this API\'s sign-in client ids, or pass opaqueClients: "any" for an API with no client of its own',
-      );
+      const message =
+        config.mode === "enforce"
+          ? '[auth] AUTH_CLIENT_IDS is not set, so every opaque access token is refused (enforce mode). Set it to this API\'s sign-in client ids, or pass opaqueClients: "any" for an API with no client of its own'
+          : '[auth] AUTH_CLIENT_IDS is not set, so opaque access tokens from any client are accepted. Set it to this API\'s sign-in client ids, or pass opaqueClients: "any" for an API with no client of its own; with mode "enforce" they are refused';
+      // Called on the logger, so a logger that relies on `this` keeps it
+      if (logger.error) logger.error(message);
+      else logger.warn(message);
     } else {
       logger.warn(
         "[auth] AUTH_CLIENT_IDS is not set: opaque access tokens are logged now and refused once this API enforces",
@@ -602,8 +616,9 @@ const createAccessTokenVerifier = (
 
   const verify = async (token: string): Promise<VerifiedAccessToken> => {
     if (!isJwtFormat(token)) {
-      // With no client of its own, `enforce` refuses before asking userinfo
-      if (clientIds.length === 0 && !anyOpaqueClient && mode === "enforce") {
+      // With no client of its own, an explicit `enforce` refuses before asking
+      // userinfo
+      if (clientIds.length === 0 && !opaqueUnbound && mode === "enforce") {
         throw new PolicyRefusal(
           "This API names no sign-in client, so it accepts no opaque access tokens",
           ACCESS_TOKEN_ERROR.invalidClient,
@@ -614,7 +629,7 @@ const createAccessTokenVerifier = (
       const azp = (claims as { azp?: unknown }).azp;
 
       if (
-        !anyOpaqueClient &&
+        !opaqueUnbound &&
         (typeof azp !== "string" || !clientIds.includes(azp))
       ) {
         applyPolicy(
@@ -643,11 +658,19 @@ const createAccessTokenVerifier = (
         (err instanceof SigningKeysUnavailable ||
           err instanceof UnknownSigningKey)
       ) {
-        const { payload } = readUnverifiedJwt(token);
+        const { payload, typ } = readUnverifiedJwt(token);
         const claims = await readClaims(token);
         warnOutage(
           "[auth] Signing key unavailable or unknown, the token was checked by userinfo alone (log mode)",
         );
+        // Userinfo accepted it, so record what the policy would refuse, as
+        // for a verified token; never refused here
+        try {
+          checkPolicy(payload, typ);
+        } catch (policy) {
+          if (!(policy instanceof PolicyRefusal)) throw policy;
+          warnOnce(policy.code, payload.aud, payload.azp);
+        }
         if (typeof payload.sub === "string" && payload.sub !== claims.sub) {
           warnOnce(
             ACCESS_TOKEN_ERROR.subjectMismatch,

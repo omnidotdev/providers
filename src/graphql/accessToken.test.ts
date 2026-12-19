@@ -539,6 +539,46 @@ describe("createAccessTokenVerifier policy modes", () => {
     expect(log.warn.join(" ")).toContain("AUTH_CLIENT_IDS is not set");
   });
 
+  it("keeps accepting opaque tokens from any client when mode is unset, with an error at creation", async () => {
+    const errors: string[] = [];
+    const userinfo = fakeUserinfo(() => okFrom("anyone"));
+    const log = recordingLogger();
+    const verifier = createAccessTokenVerifier({
+      authBaseUrl: ISSUER,
+      audience: RESOURCE,
+      jwks,
+      fetch: userinfo.fetchFn,
+      logger: {
+        ...log.logger,
+        error: (message: string) => errors.push(message),
+      },
+    });
+
+    expect((await verifier.verify("opaque")).claims.sub).toBe("user-1");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("AUTH_CLIENT_IDS is not set");
+    expect(errors[0]).toContain("accepted");
+  });
+
+  it("calls the logger's error method on the logger itself", () => {
+    const logger = {
+      errors: [] as string[],
+      info() {},
+      warn() {},
+      error(this: { errors: string[] }, message: string) {
+        this.errors.push(message);
+      },
+    };
+    createAccessTokenVerifier({
+      authBaseUrl: ISSUER,
+      audience: RESOURCE,
+      jwks,
+      mode: "enforce",
+      logger,
+    });
+    expect(logger.errors).toHaveLength(1);
+  });
+
   it("gives a caller that sets no policy only the opaque token line, not the info line", () => {
     const log = recordingLogger();
     createAccessTokenVerifier({
@@ -1113,6 +1153,15 @@ describe("createAccessTokenVerifier policy modes", () => {
       const { verifier: logged, userinfo } = verifierFor("log");
       expect((await logged.verify(token)).claims.sub).toBe("user-1");
       expect(userinfo.calls).toHaveLength(1);
+    });
+
+    it("still records policy mismatches for a token left to userinfo in log mode", async () => {
+      const { verifier, log } = verifierFor("log", undefined, {
+        jwks: failingJwks,
+      });
+      await verifier.verify(await accessToken({ aud: [OTHER_RESOURCE] }));
+      expect(log.warn.join(" ")).toContain("INVALID_TOKEN_AUDIENCE (log mode");
+      expect(log.warn.join(" ")).toContain(`aud=${OTHER_RESOURCE}`);
     });
   });
 });
