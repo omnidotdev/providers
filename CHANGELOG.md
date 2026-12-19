@@ -1,5 +1,13 @@
 # @omnidotdev/providers
 
+## 0.38.0
+
+### Minor Changes
+
+- [#219](https://github.com/omnidotdev/providers/pull/219) [`9496578`](https://github.com/omnidotdev/providers/commit/949657833235cc8ecd6030a32cddbd75b4e835a5) Thanks [@coopbri](https://github.com/coopbri)! - `createAccessTokenVerifier` and `resolveAccessToken` now accept only EdDSA-signed JWTs and split comma-separated audiences, and `log` mode leaves a token with an unavailable or unknown signing key to userinfo instead of refusing it. With `mode: "enforce"` and no `clientIds`, opaque access tokens are now refused unless `opaqueClients: "any"` is set, so set one of them when upgrading.
+
+- [#214](https://github.com/omnidotdev/providers/pull/214) [`c361a61`](https://github.com/omnidotdev/providers/commit/c361a616122dd54a17eae9ba0664ca5a93aa0421) Thanks [@coopbri](https://github.com/coopbri)! - Breaking: `clientIp` and `clientIpKey` now read the right-most `x-forwarded-for` entry by default (`trustedProxyHops` defaults to 1, and `x-real-ip` is no longer read), `clientIpKey` counts an IPv6 client as its /64 and an IPv4-mapped address as IPv4 (new `rateLimitAddress`), and `identityKey` keys only on a required `verifiedSubject` (the subject the caller's auth layer checked, or `null`), falling back to the client IP. Rate limits can no longer be dodged by rewriting `x-forwarded-for`, rotating IPv6 addresses, or sending a forged token.
+
 ## 0.37.0
 
 ### Minor Changes
