@@ -2,4 +2,4 @@
 "@omnidotdev/providers": minor
 ---
 
-`createAccessTokenVerifier` and `resolveAccessToken` now accept only EdDSA-signed JWTs (Gatekeeper's algorithm, configurable with `algorithms`) and split a comma-separated `audience` string. With `mode: "enforce"` set and no `clientIds`, every opaque access token is now refused unless `opaqueClients: "any"` is passed; when upgrading, set `clientIds` or `opaqueClients: "any"`. `log` mode now leaves a token whose signing key is unavailable or not yet known to userinfo instead of refusing it.
+`createAccessTokenVerifier` and `resolveAccessToken` now accept only EdDSA-signed JWTs and split comma-separated audiences, and `log` mode leaves a token with an unavailable or unknown signing key to userinfo instead of refusing it. With `mode: "enforce"` and no `clientIds`, opaque access tokens are now refused unless `opaqueClients: "any"` is set, so set one of them when upgrading.
