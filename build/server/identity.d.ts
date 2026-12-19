@@ -10,9 +10,9 @@ export interface HeadersLike {
     get(name: string): string | null;
 }
 /**
- * Trusted proxy hops assumed when a caller does not say: the Fractal gateway
- * (Envoy with `use_remote_address`) appends the address it received the
- * connection from to `x-forwarded-for`, so the right-most entry is the client.
+ * Trusted proxy hops assumed when a caller does not say: one, the Fractal edge
+ * (Caddy), which replaces `x-forwarded-for` with the single client address it
+ * saw before dialing the backend, so the right-most entry is the client.
  */
 export declare const DEFAULT_TRUSTED_PROXY_HOPS = 1;
 /** Inputs for deriving a stable client identity from a request. */
@@ -49,10 +49,12 @@ export interface IdentityKeySource extends IdentitySource {
      * Subject of the caller's VERIFIED identity (e.g. the `sub` of a JWT whose
      * signature the auth layer checked, or a session's user id). Never pass a
      * value decoded from an unverified token: a forged token would get a fresh
-     * bucket per made-up subject. Omit it, or pass `null`, for anonymous
-     * requests, which key on the client IP.
+     * bucket per made-up subject. Pass `null` for anonymous requests, which key
+     * on the client IP. Required, so a caller upgrading from the version that
+     * read the Bearer token fails to compile instead of silently losing
+     * per-user keying.
      */
-    verifiedSubject?: string | null;
+    verifiedSubject: string | null;
 }
 /**
  * Resolve the client IP, falling back to the socket address, then `"unknown"`.

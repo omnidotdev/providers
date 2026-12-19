@@ -36,6 +36,7 @@ describe("identityKey", () => {
         authorization: `Bearer ${token}`,
         "x-forwarded-for": "203.0.113.8",
       }),
+      verifiedSubject: null,
     });
     expect(key).toBe("ip:203.0.113.8");
   });
@@ -48,6 +49,7 @@ describe("identityKey", () => {
             authorization: `Bearer ${makeJwt({ sub: `fake-${i}` })}`,
             "x-forwarded-for": "203.0.113.9",
           }),
+          verifiedSubject: null,
         }),
       ),
     );
@@ -55,7 +57,7 @@ describe("identityKey", () => {
   });
 
   test("falls back to the client IP when the subject is null or blank", () => {
-    for (const verifiedSubject of [null, undefined, "", "   "]) {
+    for (const verifiedSubject of [null, "", "   "]) {
       const key = identityKey({
         headers: headers({ "x-forwarded-for": "203.0.113.10" }),
         verifiedSubject,
@@ -70,8 +72,18 @@ describe("identityKey", () => {
         "x-forwarded-for": "198.51.100.1, 2001:db8:abcd:12::7, 172.70.1.1",
       }),
       trustedProxyHops: 2,
+      verifiedSubject: null,
     });
     expect(key).toBe("ip:2001:db8:abcd:12::/64");
+  });
+
+  test("requires the caller to state the verified subject", () => {
+    // @ts-expect-error: verifiedSubject is required, so a caller upgrading from
+    // the token-reading version fails to compile instead of losing per-user keys
+    const key = identityKey({
+      headers: headers({ "x-forwarded-for": "203.0.113.11" }),
+    });
+    expect(key).toBe("ip:203.0.113.11");
   });
 });
 
