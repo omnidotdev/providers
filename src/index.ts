@@ -119,7 +119,14 @@ export {
   createNotificationProvider,
 } from "./notifications";
 // Server
-export { SECURITY_HEADERS, clientIp, clientIpKey, identityKey } from "./server";
+export {
+  DEFAULT_TRUSTED_PROXY_HOPS,
+  SECURITY_HEADERS,
+  clientIp,
+  clientIpKey,
+  identityKey,
+  rateLimitAddress,
+} from "./server";
 // Social
 export {
   GatekeeperSocialProvider,
@@ -282,7 +289,11 @@ export type {
   NotificationProvider,
   NotificationProviderConfig,
 } from "./notifications";
-export type { HeadersLike, IdentitySource } from "./server";
+export type {
+  HeadersLike,
+  IdentityKeySource,
+  IdentitySource,
+} from "./server";
 export type {
   GatekeeperSocialProviderConfig,
   SocialConnectionDTO,

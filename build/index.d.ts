@@ -10,7 +10,7 @@ export { NoopFlagProvider, UnleashFlagProvider, createFlagProvider, } from "./fl
 export { LEGAL_BASE_URL, LEGAL_CONTACTS, LEGAL_FOOTER_LINKS, LEGAL_LINKS, LEGAL_URLS, } from "./legal";
 export { createModerator } from "./moderation";
 export { NoopNotificationProvider, createNotificationProvider, } from "./notifications";
-export { SECURITY_HEADERS, clientIp, clientIpKey, identityKey } from "./server";
+export { DEFAULT_TRUSTED_PROXY_HOPS, SECURITY_HEADERS, clientIp, clientIpKey, identityKey, rateLimitAddress, } from "./server";
 export { GatekeeperSocialProvider, createSocialProvider, } from "./social";
 export { NoopStorageProvider, S3StorageProvider, S3_CONNECTION_TIMEOUT_MS, S3_REQUEST_TIMEOUT_MS, buildResilientRequestHandler, createResilientS3Client, createStorageProvider, } from "./storage";
 export { TtlCache } from "./util/cache";
@@ -25,7 +25,7 @@ export type { EmitResult, EventActor, EventInput, EventsProvider, EventsProvider
 export type { FlagContext, FlagProvider, FlagProviderConfig, NoopFlagProviderConfig, UnleashFlagProviderConfig, } from "./flags";
 export type { ModerationResult, Moderator, ModeratorConfig, } from "./moderation";
 export type { EmailAttachment, EmailParams, EmailRecipientResult, EmailResult, NoopNotificationProviderConfig, NotificationProvider, NotificationProviderConfig, } from "./notifications";
-export type { HeadersLike, IdentitySource } from "./server";
+export type { HeadersLike, IdentityKeySource, IdentitySource, } from "./server";
 export type { GatekeeperSocialProviderConfig, SocialConnectionDTO, SocialProvider, } from "./social";
 export type { NoopStorageProviderConfig, PresignedParams, PresignedResult, S3StorageProviderConfig, StorageProvider, StorageProviderConfig, UploadParams, UploadResult, } from "./storage";
 export type { TtlCacheConfig } from "./util/cache";

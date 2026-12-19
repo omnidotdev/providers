@@ -1,3 +1,3 @@
 export { default as SECURITY_HEADERS } from "./headers";
-export { clientIp, clientIpKey, identityKey } from "./identity";
-export type { HeadersLike, IdentitySource } from "./identity";
+export { DEFAULT_TRUSTED_PROXY_HOPS, clientIp, clientIpKey, identityKey, rateLimitAddress, } from "./identity";
+export type { HeadersLike, IdentityKeySource, IdentitySource, } from "./identity";
