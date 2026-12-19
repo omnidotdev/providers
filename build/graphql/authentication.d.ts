@@ -33,8 +33,10 @@ declare const extractBearerToken: (header: string | null) => string | undefined;
  * resolving within that window. Never `ensureQueryData`: it returns cached data
  * however stale, and on a server (no `window`) the query cache never garbage
  * collects by default, so the claims would be served until the process
- * restarts. `gcTime` bounds memory and keeps an entry fetched for this request
- * readable by `createGetOrganizationClaimsFromCache` afterwards
+ * restarts. `gcTime` (5 minutes) bounds memory, keeps an entry fetched for
+ * this request readable by `createGetOrganizationClaimsFromCache` afterwards,
+ * and keeps a token's last verified claims for the access token verifier's
+ * outage grace
  */
 declare const createAuthQueryClient: () => QueryClient;
 /**

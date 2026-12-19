@@ -19,9 +19,9 @@ let privateKey: CryptoKey;
 let jwks: JWTVerifyGetKey;
 
 beforeAll(async () => {
-  const pair = await generateKeyPair("RS256");
+  const pair = await generateKeyPair("EdDSA");
   privateKey = pair.privateKey;
-  const jwk = { ...(await exportJWK(pair.publicKey)), kid: "k1", alg: "RS256" };
+  const jwk = { ...(await exportJWK(pair.publicKey)), kid: "k1", alg: "EdDSA" };
   jwks = createLocalJWKSet({ keys: [jwk] });
 });
 
@@ -32,7 +32,7 @@ const sign = async (
 ): Promise<string> =>
   new SignJWT(payload)
     .setProtectedHeader({
-      alg: "RS256",
+      alg: "EdDSA",
       kid: "k1",
       ...(header.typ ? { typ: header.typ } : {}),
     })
@@ -203,7 +203,7 @@ describe("createAccessTokenVerifier", () => {
   });
 
   it("refuses a JWT signed by an unknown key", async () => {
-    const other = await generateKeyPair("RS256");
+    const other = await generateKeyPair("EdDSA");
     const verifier = createAccessTokenVerifier({
       authBaseUrl: ISSUER,
       audience: RESOURCE,
@@ -286,6 +286,7 @@ describe("createAccessTokenVerifier", () => {
     const userinfo = fakeUserinfo(() => ok());
     const verifier = createAccessTokenVerifier({
       authBaseUrl: ISSUER,
+      opaqueClients: "any",
       jwks,
       fetch: userinfo.fetchFn,
     });
@@ -300,6 +301,7 @@ describe("createAccessTokenVerifier", () => {
   it("refuses an opaque token userinfo rejects", async () => {
     const verifier = createAccessTokenVerifier({
       authBaseUrl: ISSUER,
+      opaqueClients: "any",
       jwks,
       fetch: fakeUserinfo(() => ({ status: 401 })).fetchFn,
     });
@@ -313,6 +315,7 @@ describe("createAccessTokenVerifier", () => {
   it("refuses a JWT whose userinfo describes another subject", async () => {
     const verifier = createAccessTokenVerifier({
       authBaseUrl: ISSUER,
+      opaqueClients: "any",
       audience: RESOURCE,
       jwks,
       fetch: fakeUserinfo(() => ok("someone-else")).fetchFn,
@@ -328,6 +331,7 @@ describe("createAccessTokenVerifier", () => {
     const userinfo = fakeUserinfo(() => ok());
     const verifier = createAccessTokenVerifier({
       authBaseUrl: ISSUER,
+      opaqueClients: "any",
       jwks,
       fetch: userinfo.fetchFn,
     });
@@ -344,6 +348,7 @@ describe("createAccessTokenVerifier", () => {
     const queryClient = createAuthQueryClient();
     const verifier = createAccessTokenVerifier({
       authBaseUrl: ISSUER,
+      opaqueClients: "any",
       jwks,
       fetch: userinfo.fetchFn,
       queryClient,
@@ -366,6 +371,7 @@ describe("createAccessTokenVerifier", () => {
     const queryClient = createAuthQueryClient();
     const verifier = createAccessTokenVerifier({
       authBaseUrl: ISSUER,
+      opaqueClients: "any",
       jwks,
       fetch: userinfo.fetchFn,
       queryClient,
@@ -392,6 +398,7 @@ describe("createAccessTokenVerifier", () => {
     const queryClient = createAuthQueryClient();
     const verifier = createAccessTokenVerifier({
       authBaseUrl: ISSUER,
+      opaqueClients: "any",
       jwks,
       fetch: userinfo.fetchFn,
       queryClient,
@@ -418,6 +425,7 @@ describe("createAccessTokenVerifier", () => {
     const queryClient = createAuthQueryClient();
     const verifier = createAccessTokenVerifier({
       authBaseUrl: ISSUER,
+      opaqueClients: "any",
       jwks,
       fetch: fakeUserinfo(() => (status === 200 ? ok() : { status })).fetchFn,
       queryClient,
@@ -439,6 +447,7 @@ describe("createAccessTokenVerifier", () => {
   it("reports an outage for a token it never resolved", async () => {
     const verifier = createAccessTokenVerifier({
       authBaseUrl: ISSUER,
+      opaqueClients: "any",
       jwks,
       fetch: fakeUserinfo(() => ({ status: 503 })).fetchFn,
     });
@@ -505,12 +514,32 @@ describe("createAccessTokenVerifier policy modes", () => {
     expect(log.warn).toHaveLength(0);
   });
 
-  it("warns at creation when no client ids are set", () => {
-    const { log } = verifierFor("enforce");
-    expect(log.warn.join(" ")).toContain("from any client");
+  it("says at creation that enforce mode with no client ids refuses opaque tokens, as an error", () => {
+    const errors: string[] = [];
+    const log = recordingLogger();
+    createAccessTokenVerifier({
+      authBaseUrl: ISSUER,
+      audience: RESOURCE,
+      jwks,
+      fetch: fakeUserinfo(() => ok()).fetchFn,
+      mode: "enforce",
+      logger: {
+        ...log.logger,
+        error: (message: string) => errors.push(message),
+      },
+    });
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("AUTH_CLIENT_IDS is not set");
+    expect(errors[0]).toContain("refused");
   });
 
-  it("stays quiet at creation for a caller that sets neither mode nor client ids", () => {
+  it("warns at creation in log mode when no client ids are set", () => {
+    const { log } = verifierFor("log");
+    expect(log.warn.join(" ")).toContain("AUTH_CLIENT_IDS is not set");
+  });
+
+  it("gives a caller that sets no policy only the opaque token line, not the info line", () => {
     const log = recordingLogger();
     createAccessTokenVerifier({
       authBaseUrl: ISSUER,
@@ -521,7 +550,59 @@ describe("createAccessTokenVerifier policy modes", () => {
     });
 
     expect(log.info).toHaveLength(0);
+    expect(log.warn).toHaveLength(1);
+    expect(log.warn[0]).toContain("AUTH_CLIENT_IDS is not set");
+  });
+
+  it("says nothing about clients when opaque tokens from any client are opted into", () => {
+    const { log } = verifierFor("enforce", undefined, {
+      opaqueClients: "any",
+    });
     expect(log.warn).toHaveLength(0);
+    expect(log.info[0]).toContain("clients=(any)");
+  });
+
+  it("splits a comma-separated audience string", async () => {
+    const { verifier } = verifierFor("enforce", undefined, {
+      audience: ` ${OTHER_RESOURCE} , ${RESOURCE}/ ,`,
+      opaqueClients: "any",
+    });
+    const { jwt } = await verifier.verify(await accessToken());
+    expect(jwt?.sub).toBe("user-1");
+  });
+
+  it("refuses a JWT signed with an algorithm other than EdDSA by default", async () => {
+    const rsa = await generateKeyPair("RS256");
+    const rsaJwks = createLocalJWKSet({
+      keys: [{ ...(await exportJWK(rsa.publicKey)), kid: "r1", alg: "RS256" }],
+    });
+    const rsaToken = await new SignJWT({
+      iss: ISSUER,
+      sub: "user-1",
+      aud: RESOURCE,
+      scope: "openid",
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "r1" })
+      .setIssuedAt()
+      .setExpirationTime("10m")
+      .sign(rsa.privateKey);
+
+    for (const mode of ["log", "enforce"] as const) {
+      const { verifier, userinfo } = verifierFor(mode, undefined, {
+        jwks: rsaJwks,
+      });
+      await expectCode(
+        verifier.verify(rsaToken),
+        ACCESS_TOKEN_ERROR.invalidToken,
+      );
+      expect(userinfo.calls).toHaveLength(0);
+    }
+
+    const { verifier } = verifierFor("enforce", undefined, {
+      jwks: rsaJwks,
+      algorithms: ["RS256"],
+    });
+    expect((await verifier.verify(rsaToken)).claims.sub).toBe("user-1");
   });
 
   it("refuses a JWT with no expiry", async () => {
@@ -532,7 +613,7 @@ describe("createAccessTokenVerifier policy modes", () => {
       aud: RESOURCE,
       scope: "openid",
     })
-      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setProtectedHeader({ alg: "EdDSA", kid: "k1" })
       .setIssuedAt()
       .sign(privateKey);
 
@@ -602,20 +683,22 @@ describe("createAccessTokenVerifier policy modes", () => {
     expect(log.warn.join(" ")).toContain("SUBJECT_MISMATCH");
   });
 
-  it("says once when it stops logging new mismatches", async () => {
+  it("caps logged mismatches per reason, so one flooded reason cannot hide another", async () => {
     const { verifier, log } = verifierFor(
       "log",
       (token) => okFrom(`client-${token}`),
       { clientIds: "app-1" },
     );
-    for (let i = 0; i < 1005; i++) await verifier.verify(`opaque-${i}`);
+    for (let i = 0; i < 205; i++) await verifier.verify(`opaque-${i}`);
+    await verifier.verify(await accessToken({ aud: [OTHER_RESOURCE] }));
 
     const mismatches = log.warn.filter((w) =>
-      w.includes("INVALID_TOKEN_CLIENT"),
+      w.includes("INVALID_TOKEN_CLIENT (log mode"),
     );
     const suppressed = log.warn.filter((w) => w.includes("suppressed"));
-    expect(mismatches).toHaveLength(1000);
+    expect(mismatches).toHaveLength(200);
     expect(suppressed).toHaveLength(1);
+    expect(log.warn.join(" ")).toContain("INVALID_TOKEN_AUDIENCE (log mode");
   });
 
   it("refuses expired, wrong-issuer and forged JWTs in both modes", async () => {
@@ -625,12 +708,12 @@ describe("createAccessTokenVerifier policy modes", () => {
       aud: RESOURCE,
       scope: "openid",
     })
-      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setProtectedHeader({ alg: "EdDSA", kid: "k1" })
       .setIssuedAt(Math.floor(Date.now() / 1000) - 7200)
       .setExpirationTime(Math.floor(Date.now() / 1000) - 3600)
       .sign(privateKey);
     const wrongIssuer = await accessToken({ iss: "https://evil.example.dev" });
-    const other = await generateKeyPair("RS256");
+    const other = await generateKeyPair("EdDSA");
     const forged = await sign(
       { iss: ISSUER, sub: "user-1", aud: RESOURCE, scope: "openid" },
       { key: other.privateKey },
@@ -682,7 +765,7 @@ describe("createAccessTokenVerifier policy modes", () => {
         code: "ERR_JWKS_TIMEOUT",
       });
     }) as unknown as JWTVerifyGetKey;
-    const other = await generateKeyPair("RS256");
+    const other = await generateKeyPair("EdDSA");
     const forged = await sign(
       { iss: ISSUER, sub: "user-1", aud: RESOURCE, scope: "openid" },
       { key: other.privateKey },
@@ -768,9 +851,32 @@ describe("createAccessTokenVerifier policy modes", () => {
       expect(warnings[0]).toContain("azp=someone-else");
     });
 
-    it("leaves opaque tokens unbound when no client ids are set", async () => {
-      const { verifier } = verifierFor("enforce", () => okFrom("anyone"));
+    it("refuses opaque tokens in enforce mode when no client ids are set, without asking userinfo", async () => {
+      const { verifier, userinfo } = verifierFor("enforce", () =>
+        okFrom("anyone"),
+      );
+      await expectCode(
+        verifier.verify("opaque"),
+        ACCESS_TOKEN_ERROR.invalidClient,
+      );
+      expect(userinfo.calls).toHaveLength(0);
+    });
+
+    it("logs and accepts opaque tokens in log mode when no client ids are set", async () => {
+      const { verifier, log } = verifierFor("log", () => okFrom("anyone"));
       expect((await verifier.verify("opaque")).claims.sub).toBe("user-1");
+      expect(log.warn.join(" ")).toContain("INVALID_TOKEN_CLIENT (log mode");
+      expect(log.warn.join(" ")).toContain("azp=anyone");
+    });
+
+    it("accepts opaque tokens from any client when opted in", async () => {
+      for (const mode of ["log", "enforce"] as const) {
+        const { verifier, log } = verifierFor(mode, () => okFrom("anyone"), {
+          opaqueClients: "any",
+        });
+        expect((await verifier.verify("opaque")).claims.sub).toBe("user-1");
+        expect(log.warn).toHaveLength(0);
+      }
     });
   });
 
@@ -874,7 +980,7 @@ describe("createAccessTokenVerifier policy modes", () => {
         aud: RESOURCE,
         scope: "openid",
       })
-        .setProtectedHeader({ alg: "RS256", kid: "k1" })
+        .setProtectedHeader({ alg: "EdDSA", kid: "k1" })
         .setIssuedAt(Math.floor(Date.now() / 1000) - 7200)
         .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
         .sign(privateKey);
@@ -930,16 +1036,83 @@ describe("createAccessTokenVerifier policy modes", () => {
       await expectCode(apiB.verify(token), ACCESS_TOKEN_ERROR.invalidAudience);
     });
 
-    it("reports an outage, not a refusal, for a token it never resolved", async () => {
-      for (const mode of ["log", "enforce"] as const) {
-        const { verifier } = verifierFor(mode, undefined, {
-          jwks: failingJwks,
-        });
-        await expectCode(
-          verifier.verify(await accessToken()),
-          ACCESS_TOKEN_ERROR.userinfoUnavailable,
-        );
-      }
+    it("reports an outage in enforce mode for a token it never resolved", async () => {
+      const { verifier } = verifierFor("enforce", undefined, {
+        jwks: failingJwks,
+      });
+      await expectCode(
+        verifier.verify(await accessToken()),
+        ACCESS_TOKEN_ERROR.userinfoUnavailable,
+      );
+    });
+
+    it("leaves a token it never resolved to userinfo in log mode", async () => {
+      const { verifier, log, userinfo } = verifierFor("log", undefined, {
+        jwks: failingJwks,
+      });
+      const { claims, jwt } = await verifier.verify(await accessToken());
+
+      expect(claims.sub).toBe("user-1");
+      expect(jwt?.sub).toBe("user-1");
+      expect(userinfo.calls).toHaveLength(1);
+      expect(log.warn.join(" ")).toContain("checked by userinfo alone");
+    });
+
+    it("still refuses in log mode during an outage what userinfo or the token's own claims refuse", async () => {
+      const { verifier: signedOut } = verifierFor(
+        "log",
+        () => ({ status: 401 }),
+        { jwks: failingJwks },
+      );
+      await expectCode(
+        signedOut.verify(await accessToken()),
+        ACCESS_TOKEN_ERROR.userinfoRejected,
+      );
+
+      const expired = await new SignJWT({
+        iss: ISSUER,
+        sub: "user-1",
+        aud: RESOURCE,
+        scope: "openid",
+      })
+        .setProtectedHeader({ alg: "EdDSA", kid: "k1" })
+        .setIssuedAt(Math.floor(Date.now() / 1000) - 7200)
+        .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+        .sign(privateKey);
+      const { verifier, userinfo } = verifierFor("log", undefined, {
+        jwks: failingJwks,
+      });
+      await expectCode(
+        verifier.verify(expired),
+        ACCESS_TOKEN_ERROR.invalidToken,
+      );
+      await expectCode(
+        verifier.verify(await accessToken({ iss: "https://evil.example.dev" })),
+        ACCESS_TOKEN_ERROR.invalidToken,
+      );
+      expect(userinfo.calls).toHaveLength(0);
+    });
+
+    it("leaves a token whose key is not in the set yet to userinfo in log mode only", async () => {
+      const rotated = await generateKeyPair("EdDSA");
+      const token = await new SignJWT({
+        iss: ISSUER,
+        sub: "user-1",
+        aud: [RESOURCE],
+        azp: CLIENT_ID,
+        scope: "openid",
+      })
+        .setProtectedHeader({ alg: "EdDSA", kid: "k2-new" })
+        .setIssuedAt()
+        .setExpirationTime("10m")
+        .sign(rotated.privateKey);
+
+      const { verifier: enforced } = verifierFor("enforce");
+      await expectCode(enforced.verify(token), ACCESS_TOKEN_ERROR.invalidToken);
+
+      const { verifier: logged, userinfo } = verifierFor("log");
+      expect((await logged.verify(token)).claims.sub).toBe("user-1");
+      expect(userinfo.calls).toHaveLength(1);
     });
   });
 });

@@ -1493,7 +1493,17 @@ function decodeJwt(jwt) {
 }
 // src/auth/accessTokenChecks.ts
 var normalizeIdentifier = (value) => value.replace(/\/+$/, "");
-var toAudienceList = (audience) => (typeof audience === "string" ? [audience] : [...audience]).map(normalizeIdentifier).filter((value) => value.length > 0);
+var toAudienceList = (audience) => (typeof audience === "string" ? [audience] : [...audience]).flatMap((value) => value.split(",")).map((value) => normalizeIdentifier(value.trim())).filter((value) => value.length > 0);
+var DEFAULT_ACCESS_TOKEN_ALGORITHMS = ["EdDSA"];
+var toAlgorithmList = (algorithms) => {
+  if (algorithms === undefined)
+    return [...DEFAULT_ACCESS_TOKEN_ALGORITHMS];
+  const list = algorithms.map((value) => value.trim()).filter((value) => value.length > 0);
+  if (list.length === 0) {
+    throw new Error("Access token algorithms must name at least one algorithm");
+  }
+  return list;
+};
 var hasAcceptedAudience = (payload, audiences) => (Array.isArray(payload.aud) ? payload.aud : [payload.aud]).filter((value) => typeof value === "string").map(normalizeIdentifier).some((value) => audiences.includes(value));
 var isAccessTokenType = (typ) => typ === undefined || /^(application\/)?(at\+)?jwt$/i.test(typ);
 var hasScopeClaim = (payload) => typeof payload.scope === "string";
@@ -1506,6 +1516,7 @@ var isTokenFault = (err) => {
   const code = err?.code;
   return typeof code === "string" && code.startsWith("ERR_J") && !KEY_SET_UNAVAILABLE_CODES.has(code);
 };
+var isUnknownSigningKey = (err) => err?.code === "ERR_JWKS_NO_MATCHING_KEY";
 // node_modules/@tanstack/query-core/build/modern/timeoutManager.js
 var defaultTimeoutProvider = {
   setTimeout: (callback, delay) => setTimeout(callback, delay),
@@ -3322,7 +3333,7 @@ var createAuthQueryClient = () => {
       queries: {
         retry: false,
         staleTime: 30000,
-        gcTime: 60000
+        gcTime: 5 * 60000
       }
     }
   });
@@ -3355,7 +3366,19 @@ class PolicyRefusal extends AuthenticationError {
     this.payload = payload;
   }
 }
-var MAX_WARNED_MISMATCHES = 1000;
+var MAX_WARNED_MISMATCHES_PER_REASON = 200;
+
+class SigningKeysUnavailable extends AuthenticationError {
+  constructor() {
+    super("Identity provider signing keys are unavailable", ACCESS_TOKEN_ERROR.userinfoUnavailable);
+  }
+}
+
+class UnknownSigningKey extends AuthenticationError {
+  constructor() {
+    super("No identity provider signing key matches the token", ACCESS_TOKEN_ERROR.invalidToken);
+  }
+}
 var resolveAccessTokenMode = (value, name = "AUTH_AUDIENCE_MODE") => {
   const normalized = value?.trim().toLowerCase();
   if (!normalized) {
@@ -3375,33 +3398,44 @@ var createAccessTokenVerifier = (config) => {
   const issuer = config.issuer ?? baseUrl;
   const userinfoUrl = config.userinfoUrl ?? `${baseUrl}/oauth2/userinfo`;
   const audiences = toAudienceList(config.audience ?? []);
+  const algorithms = toAlgorithmList(config.algorithms);
   const queryClient = config.queryClient ?? createAuthQueryClient();
   const doFetch = config.fetch ?? fetch;
   const mode = config.mode ?? "enforce";
   const logger = config.logger ?? console;
   const clientIds = (typeof config.clientIds === "string" ? config.clientIds.split(",") : [...config.clientIds ?? []]).map((value) => value.trim()).filter((value) => value.length > 0);
-  if (config.mode !== undefined || config.clientIds !== undefined) {
-    logger.info(`[auth] Access token check: mode=${mode} audiences=${audiences.join(",") || "(none, every JWT refused)"} clients=${clientIds.join(",") || "(any)"}`);
-    if (clientIds.length === 0) {
-      logger.warn("[auth] No client ids configured, opaque access tokens from any client are accepted");
+  const anyOpaqueClient = clientIds.length === 0 && config.opaqueClients === "any";
+  const opted = config.mode !== undefined || config.clientIds !== undefined || config.opaqueClients !== undefined;
+  if (opted) {
+    logger.info(`[auth] Access token check: mode=${mode} audiences=${audiences.join(",") || "(none, every JWT refused)"} clients=${clientIds.join(",") || (anyOpaqueClient ? "(any)" : "(none)")}`);
+  }
+  if (clientIds.length === 0 && !anyOpaqueClient) {
+    if (mode === "enforce") {
+      (logger.error ?? logger.warn)(`[auth] AUTH_CLIENT_IDS is not set, so every opaque access token is refused (enforce mode). Set it to this API's sign-in client ids, or pass opaqueClients: "any" for an API with no client of its own`);
+    } else {
+      logger.warn("[auth] AUTH_CLIENT_IDS is not set: opaque access tokens are logged now and refused once this API enforces");
     }
   }
-  const warned = new Set;
-  let warnedCapReached = false;
+  const warned = new Map;
   const warnOnce = (code, aud, azp) => {
     const audience = Array.isArray(aud) ? aud.join(",") : String(aud ?? "-");
     const client = String(azp ?? "-");
-    const key = `${code}|${audience}|${client}`;
-    if (warned.has(key))
+    const key = `${audience}|${client}`;
+    let seen = warned.get(code);
+    if (!seen) {
+      seen = new Set;
+      warned.set(code, seen);
+    }
+    if (seen.has(key))
       return;
-    if (warned.size >= MAX_WARNED_MISMATCHES) {
-      if (!warnedCapReached) {
-        warnedCapReached = true;
-        logger.warn(`[auth] ${MAX_WARNED_MISMATCHES} distinct access token mismatches logged, further warnings suppressed`);
+    if (seen.size >= MAX_WARNED_MISMATCHES_PER_REASON) {
+      if (seen.size === MAX_WARNED_MISMATCHES_PER_REASON) {
+        seen.add("\x00capped");
+        logger.warn(`[auth] ${MAX_WARNED_MISMATCHES_PER_REASON} distinct ${code} mismatches logged, further ones suppressed`);
       }
       return;
     }
-    warned.add(key);
+    seen.add(key);
     logger.warn(`[auth] ${code} (log mode, accepted): aud=${audience} azp=${client}`);
   };
   const outageWarnedAt = new Map;
@@ -3432,12 +3466,14 @@ var createAccessTokenVerifier = (config) => {
     try {
       ({ payload } = await jwtVerify(token, getJwks(), {
         issuer,
+        algorithms,
         requiredClaims: ["exp"]
       }));
     } catch (err) {
-      if (!isTokenFault(err)) {
-        throw new AuthenticationError("Identity provider signing keys are unavailable", ACCESS_TOKEN_ERROR.userinfoUnavailable);
-      }
+      if (!isTokenFault(err))
+        throw new SigningKeysUnavailable;
+      if (isUnknownSigningKey(err))
+        throw new UnknownSigningKey;
       throw new AuthenticationError("Access token signature, issuer or expiry is invalid", ACCESS_TOKEN_ERROR.invalidToken);
     }
     checkPolicy(payload, typ);
@@ -3513,30 +3549,40 @@ var createAccessTokenVerifier = (config) => {
     }
     warnOnce(refusal.code, aud, azp);
   };
+  const readUnverifiedJwt = (token) => {
+    let payload;
+    let typ;
+    let alg;
+    try {
+      payload = decodeJwt(token);
+      ({ typ, alg } = decodeProtectedHeader(token));
+    } catch {
+      throw new AuthenticationError("Access token is malformed", ACCESS_TOKEN_ERROR.invalidToken);
+    }
+    const now = Date.now();
+    if (alg === undefined || !algorithms.includes(alg) || payload.iss !== issuer || typeof payload.exp !== "number" || payload.exp * 1000 <= now || payload.nbf !== undefined && (typeof payload.nbf !== "number" || payload.nbf * 1000 > now)) {
+      throw new AuthenticationError("Access token algorithm, issuer or validity period is invalid", ACCESS_TOKEN_ERROR.invalidToken);
+    }
+    return { payload, typ };
+  };
   const verifyJwtWithGrace = async (token) => {
     try {
       return await verifyJwt(token);
     } catch (err) {
-      if (!(err instanceof AuthenticationError) || err.code !== ACCESS_TOKEN_ERROR.userinfoUnavailable) {
+      if (!(err instanceof SigningKeysUnavailable))
         throw err;
-      }
       const state = queryClient.getQueryState(queryKey(token));
       if (state?.data === undefined || Date.now() - state.dataUpdatedAt > OUTAGE_GRACE_MS) {
         throw err;
       }
-      let payload;
-      let typ;
+      let unverified;
       try {
-        payload = decodeJwt(token);
-        ({ typ } = decodeProtectedHeader(token));
-      } catch {
-        throw new AuthenticationError("Access token is malformed", ACCESS_TOKEN_ERROR.invalidToken);
-      }
-      const now = Date.now();
-      if (payload.iss !== issuer || typeof payload.exp !== "number" || payload.exp * 1000 <= now || payload.nbf !== undefined && (typeof payload.nbf !== "number" || payload.nbf * 1000 > now)) {
+        unverified = readUnverifiedJwt(token);
+      } catch (invalid) {
         queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
-        throw new AuthenticationError("Access token issuer or validity period is invalid", ACCESS_TOKEN_ERROR.invalidToken);
+        throw invalid;
       }
+      const { payload, typ } = unverified;
       checkPolicy(payload, typ);
       warnOutage("[auth] Identity provider signing keys unavailable, checking the token against its last verified claims");
       return payload;
@@ -3544,9 +3590,12 @@ var createAccessTokenVerifier = (config) => {
   };
   const verify = async (token) => {
     if (!isJwtFormat(token)) {
+      if (clientIds.length === 0 && !anyOpaqueClient && mode === "enforce") {
+        throw new PolicyRefusal("This API names no sign-in client, so it accepts no opaque access tokens", ACCESS_TOKEN_ERROR.invalidClient);
+      }
       const claims = await readClaims(token);
       const azp = claims.azp;
-      if (clientIds.length > 0 && (typeof azp !== "string" || !clientIds.includes(azp))) {
+      if (!anyOpaqueClient && (typeof azp !== "string" || !clientIds.includes(azp))) {
         applyPolicy(token, new PolicyRefusal("Access token was not issued to this API's client", ACCESS_TOKEN_ERROR.invalidClient), undefined, azp);
       }
       return { claims, jwt: null };
@@ -3555,6 +3604,15 @@ var createAccessTokenVerifier = (config) => {
     try {
       jwt = await verifyJwtWithGrace(token);
     } catch (err) {
+      if (mode === "log" && (err instanceof SigningKeysUnavailable || err instanceof UnknownSigningKey)) {
+        const { payload } = readUnverifiedJwt(token);
+        const claims = await readClaims(token);
+        warnOutage("[auth] Signing key unavailable or unknown, the token was checked by userinfo alone (log mode)");
+        if (typeof payload.sub === "string" && payload.sub !== claims.sub) {
+          warnOnce(ACCESS_TOKEN_ERROR.subjectMismatch, payload.aud, payload.azp);
+        }
+        return { claims, jwt: payload };
+      }
       if (!(err instanceof PolicyRefusal) || !err.payload)
         throw err;
       const { payload } = err;

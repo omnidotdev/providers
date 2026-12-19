@@ -15,9 +15,15 @@ type AccessTokenVerifierConfig = {
      * none of them is refused, which refuses ID tokens (their `aud` is an OAuth
      * client id) and access tokens minted for another API. Unset or empty means
      * the API has no registered resource: every JWT is refused and only opaque
-     * access tokens (validated by userinfo) are accepted
+     * access tokens (validated by userinfo) are accepted. A string may list
+     * several, separated by commas (an `AUTH_AUDIENCE` env value as is)
      */
     audience?: string | readonly string[];
+    /**
+     * JWS algorithms a JWT access token may be signed with (defaults to
+     * `["EdDSA"]`, the only one Gatekeeper uses)
+     */
+    algorithms?: readonly string[];
     /** Userinfo endpoint (defaults to `${authBaseUrl}/oauth2/userinfo`) */
     userinfoUrl?: string;
     /** JWKS endpoint (defaults to `${authBaseUrl}/jwks`) */
@@ -33,14 +39,21 @@ type AccessTokenVerifierConfig = {
     /** Fetch override (tests) */
     fetch?: typeof fetch;
     /**
-     * The API's own first-party OAuth client ids. An opaque access token is
-     * accepted only when userinfo names one of them as its issuing client
-     * (`azp`), which refuses another product's token and a self-registered
-     * client's token. Gatekeeper sends `azp` from gatekeeper-app-omni#307 on;
-     * before that deploy, `enforce` mode refuses every opaque token. Unset or
-     * empty keeps opaque tokens unbound (any client), with a warning at creation
+     * The API's own first-party OAuth client ids (`AUTH_CLIENT_IDS`; a string is
+     * split on commas). An opaque access token is accepted only when userinfo
+     * names one of them as its issuing client (`azp`), which refuses another
+     * product's token and a self-registered client's token. Gatekeeper sends
+     * `azp` from gatekeeper-app-omni#307 on; before that deploy, `enforce` mode
+     * refuses every opaque token. Unset or empty means no client: `enforce`
+     * refuses every opaque token, unless `opaqueClients` is `"any"`
      */
     clientIds?: string | readonly string[];
+    /**
+     * `"any"` accepts an opaque access token from any client when `clientIds`
+     * is empty, for an API with no sign-in client of its own whose callers
+     * still send opaque tokens. Leave unset to refuse them in `enforce` mode
+     */
+    opaqueClients?: "any";
     /**
      * `enforce` (default) refuses every token the checks above refuse. `log`
      * is the rollout step: a token refused only by this API's policy (audience,
@@ -50,8 +63,12 @@ type AccessTokenVerifierConfig = {
      * userinfo refusals are refused in both modes. See `resolveAccessTokenMode`
      */
     mode?: AccessTokenMode;
-    /** Logger for the creation line and policy warnings (defaults to `console`) */
-    logger?: Pick<Console, "info" | "warn">;
+    /**
+     * Logger for the creation line and policy warnings (defaults to `console`).
+     * `error`, when given, carries the creation error for an `enforce` verifier
+     * that names no client; `warn` does otherwise
+     */
+    logger?: Pick<Console, "info" | "warn"> & Partial<Pick<Console, "error">>;
 };
 /** Whether the API refuses or only logs tokens its policy would refuse */
 type AccessTokenMode = "log" | "enforce";
@@ -98,9 +115,10 @@ declare const resolveAccessTokenMode: (value: string | undefined, name?: string)
 declare const isJwtFormat: (token: string) => boolean;
 /**
  * Create a verifier for bearer access tokens issued by Gatekeeper, the shared
- * resource-server check every Omni API should use: JWKS signature, issuer and
- * audience for a JWT, userinfo for every token (with a 30 second cache), and
- * ID tokens refused
+ * resource-server check every Omni API should use: JWKS signature (EdDSA by
+ * default), issuer and audience for a JWT, the API's own sign-in clients for an
+ * opaque token, userinfo for every token (with a 30 second cache), and ID
+ * tokens refused
  * @param config - Identity provider URLs and the API's accepted audiences
  */
 declare const createAccessTokenVerifier: (config: AccessTokenVerifierConfig) => AccessTokenVerifier;

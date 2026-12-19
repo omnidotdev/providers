@@ -6,6 +6,7 @@ import {
   isAccessTokenType,
   isTokenFault,
   normalizeIdentifier,
+  toAlgorithmList,
   toAudienceList,
 } from "./accessTokenChecks";
 import {
@@ -61,9 +62,15 @@ type ResolveAccessTokenConfig = VerifyAccessTokenConfig & {
    * no JWT yet still sets its own API URL, so it refuses every other API's JWT.
    * A value that names nothing (`""`, `[]`) refuses every JWT. Omitting it is
    * deprecated: it accepts any Gatekeeper JWT and logs a warning, and a later
-   * release refuses every JWT instead
+   * release refuses every JWT instead. A string may list several, separated
+   * by commas
    */
   audience?: string | readonly string[];
+  /**
+   * JWS algorithms a JWT access token may be signed with (defaults to
+   * `["EdDSA"]`, the only one Gatekeeper uses)
+   */
+  algorithms?: readonly string[];
   /** How an opaque access token is checked (defaults to `"userinfo"`) */
   opaqueTokens?: OpaqueTokenRule;
   /** Key set override (tests, or a key set the caller already holds) */
@@ -155,7 +162,10 @@ async function verifyJwtAccessToken(
     ({ payload } = await jwtVerify(
       token,
       config.jwks ?? getJWKS(config.authBaseUrl),
-      { issuer: config.issuer ?? config.authBaseUrl },
+      {
+        issuer: config.issuer ?? config.authBaseUrl,
+        algorithms: toAlgorithmList(config.algorithms),
+      },
     ));
   } catch (err) {
     if (!isTokenFault(err)) throw err;

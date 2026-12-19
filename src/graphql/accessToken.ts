@@ -10,7 +10,9 @@ import {
   hasScopeClaim,
   isAccessTokenType,
   isTokenFault,
+  isUnknownSigningKey,
   normalizeIdentifier,
+  toAlgorithmList,
   toAudienceList,
 } from "../auth/accessTokenChecks";
 import { AuthenticationError, createAuthQueryClient } from "./authentication";
@@ -33,9 +35,15 @@ type AccessTokenVerifierConfig = {
    * none of them is refused, which refuses ID tokens (their `aud` is an OAuth
    * client id) and access tokens minted for another API. Unset or empty means
    * the API has no registered resource: every JWT is refused and only opaque
-   * access tokens (validated by userinfo) are accepted
+   * access tokens (validated by userinfo) are accepted. A string may list
+   * several, separated by commas (an `AUTH_AUDIENCE` env value as is)
    */
   audience?: string | readonly string[];
+  /**
+   * JWS algorithms a JWT access token may be signed with (defaults to
+   * `["EdDSA"]`, the only one Gatekeeper uses)
+   */
+  algorithms?: readonly string[];
   /** Userinfo endpoint (defaults to `${authBaseUrl}/oauth2/userinfo`) */
   userinfoUrl?: string;
   /** JWKS endpoint (defaults to `${authBaseUrl}/jwks`) */
@@ -51,14 +59,21 @@ type AccessTokenVerifierConfig = {
   /** Fetch override (tests) */
   fetch?: typeof fetch;
   /**
-   * The API's own first-party OAuth client ids. An opaque access token is
-   * accepted only when userinfo names one of them as its issuing client
-   * (`azp`), which refuses another product's token and a self-registered
-   * client's token. Gatekeeper sends `azp` from gatekeeper-app-omni#307 on;
-   * before that deploy, `enforce` mode refuses every opaque token. Unset or
-   * empty keeps opaque tokens unbound (any client), with a warning at creation
+   * The API's own first-party OAuth client ids (`AUTH_CLIENT_IDS`; a string is
+   * split on commas). An opaque access token is accepted only when userinfo
+   * names one of them as its issuing client (`azp`), which refuses another
+   * product's token and a self-registered client's token. Gatekeeper sends
+   * `azp` from gatekeeper-app-omni#307 on; before that deploy, `enforce` mode
+   * refuses every opaque token. Unset or empty means no client: `enforce`
+   * refuses every opaque token, unless `opaqueClients` is `"any"`
    */
   clientIds?: string | readonly string[];
+  /**
+   * `"any"` accepts an opaque access token from any client when `clientIds`
+   * is empty, for an API with no sign-in client of its own whose callers
+   * still send opaque tokens. Leave unset to refuse them in `enforce` mode
+   */
+  opaqueClients?: "any";
   /**
    * `enforce` (default) refuses every token the checks above refuse. `log`
    * is the rollout step: a token refused only by this API's policy (audience,
@@ -68,8 +83,12 @@ type AccessTokenVerifierConfig = {
    * userinfo refusals are refused in both modes. See `resolveAccessTokenMode`
    */
   mode?: AccessTokenMode;
-  /** Logger for the creation line and policy warnings (defaults to `console`) */
-  logger?: Pick<Console, "info" | "warn">;
+  /**
+   * Logger for the creation line and policy warnings (defaults to `console`).
+   * `error`, when given, carries the creation error for an `enforce` verifier
+   * that names no client; `warn` does otherwise
+   */
+  logger?: Pick<Console, "info" | "warn"> & Partial<Pick<Console, "error">>;
 };
 
 /** Whether the API refuses or only logs tokens its policy would refuse */
@@ -127,8 +146,32 @@ class PolicyRefusal extends AuthenticationError {
   }
 }
 
-/** Most distinct mismatch warnings kept per verifier before they stop logging */
-const MAX_WARNED_MISMATCHES = 1000;
+/**
+ * Most distinct mismatch warnings kept per refusal reason before that reason
+ * stops logging, so self-registered clients flooding one reason cannot hide
+ * the others
+ */
+const MAX_WARNED_MISMATCHES_PER_REASON = 200;
+
+/** The key set could not be read (an outage), so the signature is unchecked */
+class SigningKeysUnavailable extends AuthenticationError {
+  constructor() {
+    super(
+      "Identity provider signing keys are unavailable",
+      ACCESS_TOKEN_ERROR.userinfoUnavailable,
+    );
+  }
+}
+
+/** No key in the set matches the token's (an unknown key, or a fresh rotation) */
+class UnknownSigningKey extends AuthenticationError {
+  constructor() {
+    super(
+      "No identity provider signing key matches the token",
+      ACCESS_TOKEN_ERROR.invalidToken,
+    );
+  }
+}
 
 /**
  * Read an access token mode from config (e.g. `AUTH_AUDIENCE_MODE`). Unset
@@ -160,7 +203,8 @@ const resolveAccessTokenMode = (
 
 /**
  * How long after a token was last verified its claims may be served while
- * userinfo cannot answer (also bounded by the query client's `gcTime`)
+ * userinfo cannot answer. The query client must keep entries at least this
+ * long: `createAuthQueryClient` sets its `gcTime` to match
  */
 const OUTAGE_GRACE_MS = 5 * 60_000;
 
@@ -172,9 +216,10 @@ const isJwtFormat = (token: string): boolean => token.split(".").length === 3;
 
 /**
  * Create a verifier for bearer access tokens issued by Gatekeeper, the shared
- * resource-server check every Omni API should use: JWKS signature, issuer and
- * audience for a JWT, userinfo for every token (with a 30 second cache), and
- * ID tokens refused
+ * resource-server check every Omni API should use: JWKS signature (EdDSA by
+ * default), issuer and audience for a JWT, the API's own sign-in clients for an
+ * opaque token, userinfo for every token (with a 30 second cache), and ID
+ * tokens refused
  * @param config - Identity provider URLs and the API's accepted audiences
  */
 const createAccessTokenVerifier = (
@@ -184,6 +229,7 @@ const createAccessTokenVerifier = (
   const issuer = config.issuer ?? baseUrl;
   const userinfoUrl = config.userinfoUrl ?? `${baseUrl}/oauth2/userinfo`;
   const audiences = toAudienceList(config.audience ?? []);
+  const algorithms = toAlgorithmList(config.algorithms);
   const queryClient = config.queryClient ?? createAuthQueryClient();
   const doFetch = config.fetch ?? fetch;
   const mode: AccessTokenMode = config.mode ?? "enforce";
@@ -196,37 +242,55 @@ const createAccessTokenVerifier = (
     .map((value) => value.trim())
     .filter((value) => value.length > 0);
 
-  // Only a caller that opted into the token policy (a mode or client ids) is
-  // told about it, so existing callers stay quiet
-  if (config.mode !== undefined || config.clientIds !== undefined) {
+  const anyOpaqueClient =
+    clientIds.length === 0 && config.opaqueClients === "any";
+  const opted =
+    config.mode !== undefined ||
+    config.clientIds !== undefined ||
+    config.opaqueClients !== undefined;
+
+  // Only a caller that opted into the token policy is told about it, except
+  // that refusing every opaque token is always said out loud
+  if (opted) {
     logger.info(
-      `[auth] Access token check: mode=${mode} audiences=${audiences.join(",") || "(none, every JWT refused)"} clients=${clientIds.join(",") || "(any)"}`,
+      `[auth] Access token check: mode=${mode} audiences=${audiences.join(",") || "(none, every JWT refused)"} clients=${clientIds.join(",") || (anyOpaqueClient ? "(any)" : "(none)")}`,
     );
-    if (clientIds.length === 0) {
+  }
+  if (clientIds.length === 0 && !anyOpaqueClient) {
+    if (mode === "enforce") {
+      (logger.error ?? logger.warn)(
+        '[auth] AUTH_CLIENT_IDS is not set, so every opaque access token is refused (enforce mode). Set it to this API\'s sign-in client ids, or pass opaqueClients: "any" for an API with no client of its own',
+      );
+    } else {
       logger.warn(
-        "[auth] No client ids configured, opaque access tokens from any client are accepted",
+        "[auth] AUTH_CLIENT_IDS is not set: opaque access tokens are logged now and refused once this API enforces",
       );
     }
   }
 
-  const warned = new Set<string>();
-  let warnedCapReached = false;
+  const warned = new Map<string, Set<string>>();
   /** Log a waived refusal once per reason, audience and client */
   const warnOnce = (code: string, aud: unknown, azp: unknown): void => {
     const audience = Array.isArray(aud) ? aud.join(",") : String(aud ?? "-");
     const client = String(azp ?? "-");
-    const key = `${code}|${audience}|${client}`;
-    if (warned.has(key)) return;
-    if (warned.size >= MAX_WARNED_MISMATCHES) {
-      if (!warnedCapReached) {
-        warnedCapReached = true;
+    const key = `${audience}|${client}`;
+    let seen = warned.get(code);
+    if (!seen) {
+      seen = new Set();
+      warned.set(code, seen);
+    }
+    if (seen.has(key)) return;
+    if (seen.size >= MAX_WARNED_MISMATCHES_PER_REASON) {
+      // Logged once, when the cap is first passed
+      if (seen.size === MAX_WARNED_MISMATCHES_PER_REASON) {
+        seen.add("\u0000capped");
         logger.warn(
-          `[auth] ${MAX_WARNED_MISMATCHES} distinct access token mismatches logged, further warnings suppressed`,
+          `[auth] ${MAX_WARNED_MISMATCHES_PER_REASON} distinct ${code} mismatches logged, further ones suppressed`,
         );
       }
       return;
     }
-    warned.add(key);
+    seen.add(key);
     logger.warn(
       `[auth] ${code} (log mode, accepted): aud=${audience} azp=${client}`,
     );
@@ -274,17 +338,14 @@ const createAccessTokenVerifier = (
     try {
       ({ payload } = await jwtVerify(token, getJwks(), {
         issuer,
+        algorithms,
         requiredClaims: ["exp"],
       }));
     } catch (err) {
       // A key set the identity provider cannot serve is an outage, not a bad
       // token, so it must not sign anyone out
-      if (!isTokenFault(err)) {
-        throw new AuthenticationError(
-          "Identity provider signing keys are unavailable",
-          ACCESS_TOKEN_ERROR.userinfoUnavailable,
-        );
-      }
+      if (!isTokenFault(err)) throw new SigningKeysUnavailable();
+      if (isUnknownSigningKey(err)) throw new UnknownSigningKey();
 
       throw new AuthenticationError(
         "Access token signature, issuer or expiry is invalid",
@@ -458,6 +519,48 @@ const createAccessTokenVerifier = (
   };
 
   /**
+   * Read a JWT whose signature cannot be checked right now, checking what can
+   * be: the header algorithm, issuer, expiry and not-before, as `jwtVerify`
+   * would. Never trusted alone: the caller also needs cached claims a verifier
+   * on this cache checked, or userinfo's answer
+   * @throws {AuthenticationError} INVALID_TOKEN when any of those fail
+   */
+  const readUnverifiedJwt = (
+    token: string,
+  ): { payload: JWTPayload; typ: string | undefined } => {
+    let payload: JWTPayload;
+    let typ: string | undefined;
+    let alg: string | undefined;
+    try {
+      payload = decodeJwt(token);
+      ({ typ, alg } = decodeProtectedHeader(token));
+    } catch {
+      throw new AuthenticationError(
+        "Access token is malformed",
+        ACCESS_TOKEN_ERROR.invalidToken,
+      );
+    }
+
+    const now = Date.now();
+    if (
+      alg === undefined ||
+      !algorithms.includes(alg) ||
+      payload.iss !== issuer ||
+      typeof payload.exp !== "number" ||
+      payload.exp * 1000 <= now ||
+      (payload.nbf !== undefined &&
+        (typeof payload.nbf !== "number" || payload.nbf * 1000 > now))
+    ) {
+      throw new AuthenticationError(
+        "Access token algorithm, issuer or validity period is invalid",
+        ACCESS_TOKEN_ERROR.invalidToken,
+      );
+    }
+
+    return { payload, typ };
+  };
+
+  /**
    * Verify a JWT, riding out a signing key outage within the same grace as a
    * userinfo outage for a token this cache already verified. Userinfo is still
    * asked afterwards, so a signed-out token stays refused
@@ -466,12 +569,7 @@ const createAccessTokenVerifier = (
     try {
       return await verifyJwt(token);
     } catch (err) {
-      if (
-        !(err instanceof AuthenticationError) ||
-        err.code !== ACCESS_TOKEN_ERROR.userinfoUnavailable
-      ) {
-        throw err;
-      }
+      if (!(err instanceof SigningKeysUnavailable)) throw err;
 
       const state = queryClient.getQueryState<UserInfoClaims>(queryKey(token));
       if (
@@ -483,34 +581,16 @@ const createAccessTokenVerifier = (
 
       // The signature cannot be checked without the key set, but cached claims
       // mean a verifier on this cache did check it. Everything else is checked
-      // again here: issuer, expiry and not-before (as `jwtVerify` checks
-      // them), then this API's own policy, since the cache may be shared with
-      // a verifier for another API
-      let payload: JWTPayload;
-      let typ: string | undefined;
+      // again here, then this API's own policy, since the cache may be shared
+      // with a verifier for another API
+      let unverified: { payload: JWTPayload; typ: string | undefined };
       try {
-        payload = decodeJwt(token);
-        ({ typ } = decodeProtectedHeader(token));
-      } catch {
-        throw new AuthenticationError(
-          "Access token is malformed",
-          ACCESS_TOKEN_ERROR.invalidToken,
-        );
-      }
-      const now = Date.now();
-      if (
-        payload.iss !== issuer ||
-        typeof payload.exp !== "number" ||
-        payload.exp * 1000 <= now ||
-        (payload.nbf !== undefined &&
-          (typeof payload.nbf !== "number" || payload.nbf * 1000 > now))
-      ) {
+        unverified = readUnverifiedJwt(token);
+      } catch (invalid) {
         queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
-        throw new AuthenticationError(
-          "Access token issuer or validity period is invalid",
-          ACCESS_TOKEN_ERROR.invalidToken,
-        );
+        throw invalid;
       }
+      const { payload, typ } = unverified;
       checkPolicy(payload, typ);
 
       warnOutage(
@@ -522,11 +602,19 @@ const createAccessTokenVerifier = (
 
   const verify = async (token: string): Promise<VerifiedAccessToken> => {
     if (!isJwtFormat(token)) {
+      // With no client of its own, `enforce` refuses before asking userinfo
+      if (clientIds.length === 0 && !anyOpaqueClient && mode === "enforce") {
+        throw new PolicyRefusal(
+          "This API names no sign-in client, so it accepts no opaque access tokens",
+          ACCESS_TOKEN_ERROR.invalidClient,
+        );
+      }
+
       const claims = await readClaims(token);
       const azp = (claims as { azp?: unknown }).azp;
 
       if (
-        clientIds.length > 0 &&
+        !anyOpaqueClient &&
         (typeof azp !== "string" || !clientIds.includes(azp))
       ) {
         applyPolicy(
@@ -547,6 +635,29 @@ const createAccessTokenVerifier = (
     try {
       jwt = await verifyJwtWithGrace(token);
     } catch (err) {
+      // `log` mode: a signature that cannot be checked right now (the key set
+      // is down, or the token's key is not in it yet after a rotation) is left
+      // to userinfo, as before this check existed. Enforce mode refuses
+      if (
+        mode === "log" &&
+        (err instanceof SigningKeysUnavailable ||
+          err instanceof UnknownSigningKey)
+      ) {
+        const { payload } = readUnverifiedJwt(token);
+        const claims = await readClaims(token);
+        warnOutage(
+          "[auth] Signing key unavailable or unknown, the token was checked by userinfo alone (log mode)",
+        );
+        if (typeof payload.sub === "string" && payload.sub !== claims.sub) {
+          warnOnce(
+            ACCESS_TOKEN_ERROR.subjectMismatch,
+            payload.aud,
+            payload.azp,
+          );
+        }
+        return { claims, jwt: payload };
+      }
+
       if (!(err instanceof PolicyRefusal) || !err.payload) throw err;
 
       const { payload } = err;

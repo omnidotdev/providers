@@ -119,10 +119,10 @@ describe("createAuthQueryClient", () => {
     expect(typeof qc.getQueryData).toBe("function");
   });
 
-  it("reuses claims for at most 30 seconds and garbage collects them", () => {
+  it("reuses claims for at most 30 seconds and keeps them for the outage grace", () => {
     const queries = createAuthQueryClient().getDefaultOptions().queries;
     expect(queries?.staleTime).toBe(30_000);
-    expect(queries?.gcTime).toBe(60_000);
+    expect(queries?.gcTime).toBe(5 * 60_000);
   });
 
   it("refetches stale claims through fetchQuery, so a revoked token stops resolving", async () => {
