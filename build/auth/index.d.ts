@@ -1,4 +1,4 @@
-export { ACCESS_TOKEN_ERROR, createAccessTokenVerifier, isJwtFormat, } from "../graphql/accessToken";
+export { ACCESS_TOKEN_ERROR, createAccessTokenVerifier, isJwtFormat, resolveAccessTokenMode, } from "../graphql/accessToken";
 export { AuthenticationError, createAuthQueryClient, createGetOrganizationClaimsFromCache, extractBearerToken, } from "../graphql/authentication";
 export { ACCESS_TOKEN_REFUSAL, AccessTokenRefusedError, } from "./accessTokenRefused";
 export { createAuthCache } from "./cache";
@@ -19,7 +19,7 @@ export { ensureFreshAccessToken, isIdTokenExpired, isInvalidGrant, } from "./tok
 export { OMNI_CLAIMS_NAMESPACE } from "./types";
 export { UserInfoError, isAccessTokenRejected } from "./userInfoError";
 export { normalizeWorkspaceLinks, publicWorkspaceLinks, } from "./workspaceLinks";
-export type { AccessTokenVerifier, AccessTokenVerifierConfig, VerifiedAccessToken, } from "../graphql/accessToken";
+export type { AccessTokenMode, AccessTokenVerifier, AccessTokenVerifierConfig, VerifiedAccessToken, } from "../graphql/accessToken";
 export type { AccessTokenRefusal } from "./accessTokenRefused";
 export type { AuthCache, AuthCacheConfig, CachedAuthData } from "./cache";
 export type { GatekeeperForwarder } from "./gatekeeperForwarding";

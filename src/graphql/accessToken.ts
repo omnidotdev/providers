@@ -54,8 +54,9 @@ type AccessTokenVerifierConfig = {
    * The API's own first-party OAuth client ids. An opaque access token is
    * accepted only when userinfo names one of them as its issuing client
    * (`azp`), which refuses another product's token and a self-registered
-   * client's token. Unset or empty keeps opaque tokens unbound (any client),
-   * with a warning at creation
+   * client's token. Gatekeeper sends `azp` from gatekeeper-app-omni#307 on;
+   * before that deploy, `enforce` mode refuses every opaque token. Unset or
+   * empty keeps opaque tokens unbound (any client), with a warning at creation
    */
   clientIds?: string | readonly string[];
   /**
@@ -198,12 +199,22 @@ const createAccessTokenVerifier = (
   }
 
   const warned = new Set<string>();
+  let warnedCapReached = false;
   /** Log a waived refusal once per reason, audience and client */
   const warnOnce = (code: string, aud: unknown, azp: unknown): void => {
     const audience = Array.isArray(aud) ? aud.join(",") : String(aud ?? "-");
     const client = String(azp ?? "-");
     const key = `${code}|${audience}|${client}`;
-    if (warned.has(key) || warned.size >= MAX_WARNED_MISMATCHES) return;
+    if (warned.has(key)) return;
+    if (warned.size >= MAX_WARNED_MISMATCHES) {
+      if (!warnedCapReached) {
+        warnedCapReached = true;
+        logger.warn(
+          `[auth] ${MAX_WARNED_MISMATCHES} distinct access token mismatches logged, further warnings suppressed`,
+        );
+      }
+      return;
+    }
     warned.add(key);
     logger.warn(
       `[auth] ${code} (log mode, accepted): aud=${audience} azp=${client}`,
@@ -249,6 +260,16 @@ const createAccessTokenVerifier = (
 
     // Policy checks run after the signature, so a waived refusal in `log`
     // mode always carries a verified payload
+    checkPolicy(payload, typ);
+    return payload;
+  };
+
+  /**
+   * This API's policy for a JWT whose signature, issuer and expiry are already
+   * established: token type, subject, audience and `scope`
+   * @throws {PolicyRefusal} When the policy refuses the token
+   */
+  const checkPolicy = (payload: JWTPayload, typ: string | undefined): void => {
     if (!isAccessTokenType(typ)) {
       throw new PolicyRefusal(
         `Unexpected token type ${typ}`,
@@ -290,8 +311,6 @@ const createAccessTokenVerifier = (
         payload,
       );
     }
-
-    return payload;
   };
 
   const fetchClaims = async (token: string): Promise<UserInfoClaims> => {
@@ -383,11 +402,20 @@ const createAccessTokenVerifier = (
   };
 
   /**
-   * Refuse a policy failure in `enforce` mode; in `log` mode warn once and let
-   * the token through
+   * Refuse a policy failure in `enforce` mode, dropping any claims cached for
+   * the token so an outage cannot serve them later; in `log` mode warn once and
+   * let the token through
    */
-  const applyPolicy = (refusal: PolicyRefusal, aud: unknown, azp: unknown) => {
-    if (mode === "enforce") throw refusal;
+  const applyPolicy = (
+    token: string,
+    refusal: PolicyRefusal,
+    aud: unknown,
+    azp: unknown,
+  ) => {
+    if (mode === "enforce") {
+      queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
+      throw refusal;
+    }
     warnOnce(refusal.code, aud, azp);
   };
 
@@ -410,17 +438,34 @@ const createAccessTokenVerifier = (
 
       const state = queryClient.getQueryState<UserInfoClaims>(queryKey(token));
       if (
-        state?.data !== undefined &&
-        Date.now() - state.dataUpdatedAt <= OUTAGE_GRACE_MS
+        state?.data === undefined ||
+        Date.now() - state.dataUpdatedAt > OUTAGE_GRACE_MS
       ) {
-        logger.warn(
-          "[auth] Identity provider signing keys unavailable, serving the token's last verified claims",
-        );
-        // Cached claims exist only for a token this verifier already accepted
-        return { jwt: decodeJwt(token), cachedClaims: state.data };
+        throw err;
       }
 
-      throw err;
+      // The signature cannot be checked without the key set, but cached claims
+      // mean a verifier on this cache did check it. Everything else is checked
+      // again here: issuer and expiry, then this API's own policy, since the
+      // cache may be shared with a verifier for another API
+      const payload = decodeJwt(token);
+      if (
+        payload.iss !== issuer ||
+        typeof payload.exp !== "number" ||
+        payload.exp * 1000 <= Date.now()
+      ) {
+        queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
+        throw new AuthenticationError(
+          "Access token issuer or expiry is invalid",
+          ACCESS_TOKEN_ERROR.invalidToken,
+        );
+      }
+      checkPolicy(payload, decodeProtectedHeader(token).typ);
+
+      logger.warn(
+        "[auth] Identity provider signing keys unavailable, serving the token's last verified claims",
+      );
+      return { jwt: payload, cachedClaims: state.data };
     }
   };
 
@@ -434,6 +479,7 @@ const createAccessTokenVerifier = (
         (typeof azp !== "string" || !clientIds.includes(azp))
       ) {
         applyPolicy(
+          token,
           new PolicyRefusal(
             "Access token was not issued to this API's client",
             ACCESS_TOKEN_ERROR.invalidClient,
@@ -447,25 +493,30 @@ const createAccessTokenVerifier = (
     }
 
     let jwt: JWTPayload;
+    let cachedClaims: UserInfoClaims | undefined;
     try {
-      const verified = await verifyJwtWithGrace(token);
-      if (verified.cachedClaims) {
-        return { claims: verified.cachedClaims, jwt: verified.jwt };
-      }
-      jwt = verified.jwt;
+      ({ jwt, cachedClaims } = await verifyJwtWithGrace(token));
     } catch (err) {
       if (!(err instanceof PolicyRefusal) || !err.payload) throw err;
 
-      applyPolicy(err, err.payload.aud, err.payload.azp);
-      // `log` mode: accepted the old way, by userinfo alone
-      return { claims: await readClaims(token), jwt: err.payload };
+      const { payload } = err;
+      applyPolicy(token, err, payload.aud, payload.azp);
+
+      // `log` mode: accepted the old way, by userinfo alone, noting a subject
+      // mismatch enforce mode would also refuse
+      const claims = await readClaims(token);
+      if (typeof payload.sub === "string" && payload.sub !== claims.sub) {
+        warnOnce(ACCESS_TOKEN_ERROR.subjectMismatch, payload.aud, payload.azp);
+      }
+      return { claims, jwt: payload };
     }
 
-    const claims = await readClaims(token);
+    const claims = cachedClaims ?? (await readClaims(token));
 
     // OIDC Core 5.3.2: userinfo must describe the token's own subject
     if (jwt.sub !== claims.sub) {
       applyPolicy(
+        token,
         new PolicyRefusal(
           "Userinfo subject does not match the token",
           ACCESS_TOKEN_ERROR.subjectMismatch,

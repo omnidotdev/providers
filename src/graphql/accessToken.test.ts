@@ -565,6 +565,30 @@ describe("createAccessTokenVerifier policy modes", () => {
     );
   });
 
+  it("warns about a subject mismatch on a JWT log mode accepted the old way", async () => {
+    const { verifier, log } = verifierFor("log", () => ok("user-2"));
+    await verifier.verify(await accessToken({ aud: OTHER_RESOURCE }));
+
+    expect(log.warn.join(" ")).toContain("INVALID_TOKEN_AUDIENCE");
+    expect(log.warn.join(" ")).toContain("SUBJECT_MISMATCH");
+  });
+
+  it("says once when it stops logging new mismatches", async () => {
+    const { verifier, log } = verifierFor(
+      "log",
+      (token) => okFrom(`client-${token}`),
+      { clientIds: "app-1" },
+    );
+    for (let i = 0; i < 1005; i++) await verifier.verify(`opaque-${i}`);
+
+    const mismatches = log.warn.filter((w) =>
+      w.includes("INVALID_TOKEN_CLIENT"),
+    );
+    const suppressed = log.warn.filter((w) => w.includes("suppressed"));
+    expect(mismatches).toHaveLength(1000);
+    expect(suppressed).toHaveLength(1);
+  });
+
   it("refuses expired, wrong-issuer and forged JWTs in both modes", async () => {
     const expired = await new SignJWT({
       iss: ISSUER,
@@ -682,6 +706,70 @@ describe("createAccessTokenVerifier policy modes", () => {
       expect(claims.sub).toBe("user-1");
       expect(jwt?.sub).toBe("user-1");
       expect(log.warn.join(" ")).toContain("signing keys unavailable");
+    });
+
+    it("refuses an expired token during an outage even with cached claims", async () => {
+      const queryClient = createAuthQueryClient();
+      const expired = await new SignJWT({
+        iss: ISSUER,
+        sub: "user-1",
+        aud: RESOURCE,
+        scope: "openid",
+      })
+        .setProtectedHeader({ alg: "RS256", kid: "k1" })
+        .setIssuedAt(Math.floor(Date.now() / 1000) - 7200)
+        .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+        .sign(privateKey);
+      queryClient.setQueryData(["UserInfo", { accessToken: expired }], {
+        sub: "user-1",
+      });
+
+      const { verifier } = verifierFor("enforce", undefined, {
+        queryClient,
+        jwks: failingJwks,
+      });
+      await expectCode(
+        verifier.verify(expired),
+        ACCESS_TOKEN_ERROR.invalidToken,
+      );
+    });
+
+    it("never serves a token refused for its subject on a later use during an outage", async () => {
+      const queryClient = createAuthQueryClient();
+      const token = await accessToken();
+
+      const { verifier } = verifierFor("enforce", () => ok("user-2"), {
+        queryClient,
+      });
+      await expectCode(
+        verifier.verify(token),
+        ACCESS_TOKEN_ERROR.subjectMismatch,
+      );
+
+      const { verifier: duringOutage } = verifierFor("enforce", undefined, {
+        queryClient,
+        jwks: failingJwks,
+      });
+      await expectCode(
+        duringOutage.verify(token),
+        ACCESS_TOKEN_ERROR.userinfoUnavailable,
+      );
+    });
+
+    it("does not let a shared cache carry one API's token to another during an outage", async () => {
+      const queryClient = createAuthQueryClient();
+      const token = await accessToken();
+      const { verifier: apiA } = verifierFor("enforce", undefined, {
+        queryClient,
+      });
+      await apiA.verify(token);
+
+      const { verifier: apiB } = verifierFor("enforce", undefined, {
+        queryClient,
+        jwks: failingJwks,
+        audience: OTHER_RESOURCE,
+      });
+      await expectCode(apiB.verify(token), ACCESS_TOKEN_ERROR.invalidAudience);
     });
 
     it("reports an outage, not a refusal, for a token it never resolved", async () => {
