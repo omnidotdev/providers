@@ -2943,6 +2943,39 @@ var init_decode_protected_header = __esm(() => {
   init_buffer_utils();
 });
 
+// node_modules/jose/dist/webapi/util/decode_jwt.js
+function decodeJwt(jwt) {
+  if (typeof jwt !== "string")
+    throw new JWTInvalid("JWTs must use Compact JWS serialization, JWT must be a string");
+  const { 1: payload, length } = jwt.split(".");
+  if (length === 5)
+    throw new JWTInvalid("Only JWTs using Compact JWS serialization can be decoded");
+  if (length !== 3)
+    throw new JWTInvalid("Invalid JWT");
+  if (!payload)
+    throw new JWTInvalid("JWTs must contain a payload");
+  let decoded;
+  try {
+    decoded = decode(payload);
+  } catch {
+    throw new JWTInvalid("Failed to base64url decode the payload");
+  }
+  let result;
+  try {
+    result = JSON.parse(decoder.decode(decoded));
+  } catch {
+    throw new JWTInvalid("Failed to parse the decoded payload as JSON");
+  }
+  if (!isObject(result))
+    throw new JWTInvalid("Invalid JWT Claims Set");
+  return result;
+}
+var init_decode_jwt = __esm(() => {
+  init_base64url();
+  init_buffer_utils();
+  init_errors();
+});
+
 // node_modules/jose/dist/webapi/index.js
 var init_webapi = __esm(() => {
   init_verify4();
@@ -2950,6 +2983,7 @@ var init_webapi = __esm(() => {
   init_encrypt4();
   init_remote();
   init_decode_protected_header();
+  init_decode_jwt();
 });
 
 // node_modules/ajv/dist/compile/codegen/code.js
@@ -80938,9 +80972,31 @@ var ACCESS_TOKEN_ERROR = {
   notAccessToken: "NOT_AN_ACCESS_TOKEN",
   userinfoRejected: "USERINFO_REJECTED",
   userinfoUnavailable: "USERINFO_UNAVAILABLE",
-  subjectMismatch: "SUBJECT_MISMATCH"
+  subjectMismatch: "SUBJECT_MISMATCH",
+  invalidClient: "INVALID_TOKEN_CLIENT"
+};
+
+class PolicyRefusal extends AuthenticationError {
+  payload;
+  constructor(message, code, payload) {
+    super(message, code);
+    this.payload = payload;
+  }
+}
+var MAX_WARNED_MISMATCHES = 1000;
+var resolveAccessTokenMode = (value, name = "AUTH_AUDIENCE_MODE") => {
+  const normalized = value?.trim().toLowerCase();
+  if (!normalized) {
+    console.warn(`${name} not set, access tokens for other APIs or clients are logged, not refused`);
+    return "log";
+  }
+  if (normalized === "log" || normalized === "enforce")
+    return normalized;
+  console.warn(`${name} is "${value}", expected "log" or "enforce"; using "log", so access tokens for other APIs or clients are logged, not refused`);
+  return "log";
 };
 var OUTAGE_GRACE_MS = 5 * 60000;
+var OUTAGE_WARNING_INTERVAL_MS = 60000;
 var isJwtFormat = (token) => token.split(".").length === 3;
 var createAccessTokenVerifier = (config) => {
   const baseUrl = normalizeIdentifier(config.authBaseUrl);
@@ -80949,13 +81005,49 @@ var createAccessTokenVerifier = (config) => {
   const audiences = toAudienceList(config.audience ?? []);
   const queryClient = config.queryClient ?? createAuthQueryClient();
   const doFetch = config.fetch ?? fetch;
+  const mode = config.mode ?? "enforce";
+  const logger = config.logger ?? console;
+  const clientIds = (typeof config.clientIds === "string" ? config.clientIds.split(",") : [...config.clientIds ?? []]).map((value) => value.trim()).filter((value) => value.length > 0);
+  if (config.mode !== undefined || config.clientIds !== undefined) {
+    logger.info(`[auth] Access token check: mode=${mode} audiences=${audiences.join(",") || "(none, every JWT refused)"} clients=${clientIds.join(",") || "(any)"}`);
+    if (clientIds.length === 0) {
+      logger.warn("[auth] No client ids configured, opaque access tokens from any client are accepted");
+    }
+  }
+  const warned = new Set;
+  let warnedCapReached = false;
+  const warnOnce = (code, aud, azp) => {
+    const audience = Array.isArray(aud) ? aud.join(",") : String(aud ?? "-");
+    const client = String(azp ?? "-");
+    const key = `${code}|${audience}|${client}`;
+    if (warned.has(key))
+      return;
+    if (warned.size >= MAX_WARNED_MISMATCHES) {
+      if (!warnedCapReached) {
+        warnedCapReached = true;
+        logger.warn(`[auth] ${MAX_WARNED_MISMATCHES} distinct access token mismatches logged, further warnings suppressed`);
+      }
+      return;
+    }
+    warned.add(key);
+    logger.warn(`[auth] ${code} (log mode, accepted): aud=${audience} azp=${client}`);
+  };
+  const outageWarnedAt = new Map;
+  const warnOutage = (message) => {
+    const now = Date.now();
+    const last = outageWarnedAt.get(message);
+    if (last !== undefined && now - last < OUTAGE_WARNING_INTERVAL_MS)
+      return;
+    outageWarnedAt.set(message, now);
+    logger.warn(message);
+  };
   let jwks = config.jwks;
   const getJwks = () => {
     jwks ??= createRemoteJWKSet(new URL(config.jwksUrl ?? `${baseUrl}/jwks`));
     return jwks;
   };
   const verifyJwt = async (token) => {
-    if (audiences.length === 0) {
+    if (mode === "enforce" && audiences.length === 0) {
       throw new AuthenticationError("This API accepts no JWT access tokens", ACCESS_TOKEN_ERROR.invalidAudience);
     }
     let typ;
@@ -80964,28 +81056,37 @@ var createAccessTokenVerifier = (config) => {
     } catch {
       throw new AuthenticationError("Access token is malformed", ACCESS_TOKEN_ERROR.invalidToken);
     }
-    if (!isAccessTokenType(typ)) {
-      throw new AuthenticationError(`Unexpected token type ${typ}`, ACCESS_TOKEN_ERROR.invalidToken);
-    }
     let payload;
     try {
-      ({ payload } = await jwtVerify(token, getJwks(), { issuer }));
+      ({ payload } = await jwtVerify(token, getJwks(), {
+        issuer,
+        requiredClaims: ["exp"]
+      }));
     } catch (err) {
       if (!isTokenFault(err)) {
         throw new AuthenticationError("Identity provider signing keys are unavailable", ACCESS_TOKEN_ERROR.userinfoUnavailable);
       }
       throw new AuthenticationError("Access token signature, issuer or expiry is invalid", ACCESS_TOKEN_ERROR.invalidToken);
     }
-    if (!payload.sub) {
-      throw new AuthenticationError("Missing required 'sub' claim", ACCESS_TOKEN_ERROR.invalidToken);
+    checkPolicy(payload, typ);
+    return payload;
+  };
+  const checkPolicy = (payload, typ) => {
+    if (!isAccessTokenType(typ)) {
+      throw new PolicyRefusal(`Unexpected token type ${typ}`, ACCESS_TOKEN_ERROR.invalidToken, payload);
+    }
+    if (typeof payload.sub !== "string" || payload.sub.length === 0) {
+      throw new PolicyRefusal("Missing required 'sub' claim", ACCESS_TOKEN_ERROR.invalidToken, payload);
+    }
+    if (audiences.length === 0) {
+      throw new PolicyRefusal("This API accepts no JWT access tokens", ACCESS_TOKEN_ERROR.invalidAudience, payload);
     }
     if (!hasAcceptedAudience(payload, audiences)) {
-      throw new AuthenticationError("Access token audience is not accepted by this API", ACCESS_TOKEN_ERROR.invalidAudience);
+      throw new PolicyRefusal("Access token audience is not accepted by this API", ACCESS_TOKEN_ERROR.invalidAudience, payload);
     }
     if (!hasScopeClaim(payload)) {
-      throw new AuthenticationError("Token is not an access token", ACCESS_TOKEN_ERROR.notAccessToken);
+      throw new PolicyRefusal("Token is not an access token", ACCESS_TOKEN_ERROR.notAccessToken, payload);
     }
-    return payload;
   };
   const fetchClaims = async (token) => {
     let response;
@@ -81025,17 +81126,76 @@ var createAccessTokenVerifier = (config) => {
       }
       const state = queryClient.getQueryState(queryKey(token));
       if (state?.data !== undefined && Date.now() - state.dataUpdatedAt <= OUTAGE_GRACE_MS) {
-        console.warn("[auth] Identity provider unavailable, serving the token's last verified claims");
+        warnOutage("[auth] Identity provider unavailable, serving the token's last verified claims");
         return state.data;
       }
       throw err;
     }
   };
+  const applyPolicy = (token, refusal, aud, azp) => {
+    if (mode === "enforce") {
+      if (refusal.code === ACCESS_TOKEN_ERROR.subjectMismatch) {
+        queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
+      }
+      throw refusal;
+    }
+    warnOnce(refusal.code, aud, azp);
+  };
+  const verifyJwtWithGrace = async (token) => {
+    try {
+      return await verifyJwt(token);
+    } catch (err) {
+      if (!(err instanceof AuthenticationError) || err.code !== ACCESS_TOKEN_ERROR.userinfoUnavailable) {
+        throw err;
+      }
+      const state = queryClient.getQueryState(queryKey(token));
+      if (state?.data === undefined || Date.now() - state.dataUpdatedAt > OUTAGE_GRACE_MS) {
+        throw err;
+      }
+      let payload;
+      let typ;
+      try {
+        payload = decodeJwt(token);
+        ({ typ } = decodeProtectedHeader(token));
+      } catch {
+        throw new AuthenticationError("Access token is malformed", ACCESS_TOKEN_ERROR.invalidToken);
+      }
+      const now = Date.now();
+      if (payload.iss !== issuer || typeof payload.exp !== "number" || payload.exp * 1000 <= now || payload.nbf !== undefined && (typeof payload.nbf !== "number" || payload.nbf * 1000 > now)) {
+        queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
+        throw new AuthenticationError("Access token issuer or validity period is invalid", ACCESS_TOKEN_ERROR.invalidToken);
+      }
+      checkPolicy(payload, typ);
+      warnOutage("[auth] Identity provider signing keys unavailable, checking the token against its last verified claims");
+      return payload;
+    }
+  };
   const verify = async (token) => {
-    const jwt = isJwtFormat(token) ? await verifyJwt(token) : null;
+    if (!isJwtFormat(token)) {
+      const claims = await readClaims(token);
+      const azp = claims.azp;
+      if (clientIds.length > 0 && (typeof azp !== "string" || !clientIds.includes(azp))) {
+        applyPolicy(token, new PolicyRefusal("Access token was not issued to this API's client", ACCESS_TOKEN_ERROR.invalidClient), undefined, azp);
+      }
+      return { claims, jwt: null };
+    }
+    let jwt;
+    try {
+      jwt = await verifyJwtWithGrace(token);
+    } catch (err) {
+      if (!(err instanceof PolicyRefusal) || !err.payload)
+        throw err;
+      const { payload } = err;
+      applyPolicy(token, err, payload.aud, payload.azp);
+      const claims = await readClaims(token);
+      if (typeof payload.sub === "string" && payload.sub !== claims.sub) {
+        warnOnce(ACCESS_TOKEN_ERROR.subjectMismatch, payload.aud, payload.azp);
+      }
+      return { claims, jwt: payload };
+    }
     const claims = await readClaims(token);
-    if (jwt && jwt.sub !== claims.sub) {
-      throw new AuthenticationError("Userinfo subject does not match the token", ACCESS_TOKEN_ERROR.subjectMismatch);
+    if (jwt.sub !== claims.sub) {
+      applyPolicy(token, new PolicyRefusal("Userinfo subject does not match the token", ACCESS_TOKEN_ERROR.subjectMismatch), jwt.aud, jwt.azp);
     }
     return { claims, jwt };
   };
@@ -81445,7 +81605,7 @@ async function verifyJwtAccessToken(token, config, audiences) {
       throw err;
     throw new AccessTokenRefusedError("Access token signature, issuer or expiry is invalid", ACCESS_TOKEN_REFUSAL.invalidToken);
   }
-  if (!payload.sub) {
+  if (typeof payload.sub !== "string" || payload.sub.length === 0) {
     throw new AccessTokenRefusedError("Missing required 'sub' claim", ACCESS_TOKEN_REFUSAL.invalidToken);
   }
   if (audiences === null)
@@ -81482,7 +81642,7 @@ async function introspectOpaqueToken(token, rule, config) {
       throw new UserInfoError(`Introspection request failed: ${response.status}`, response.status === 401 ? 500 : response.status);
     }
     const result = await response.json();
-    if (result.active === true && (result.client_id === undefined || result.client_id === client.clientId)) {
+    if (result.active === true && result.client_id === client.clientId) {
       if (typeof result.sub !== "string" || result.sub.length === 0) {
         throw new AccessTokenRefusedError("Introspection returned no subject", ACCESS_TOKEN_REFUSAL.inactive);
       }
@@ -85008,6 +85168,7 @@ export {
   publicWorkspaceLinks,
   registerSchemas,
   resolveAccessToken,
+  resolveAccessTokenMode,
   safePaymentWrite,
   staffGateModeFromEnv,
   toBrandTokens,

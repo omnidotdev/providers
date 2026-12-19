@@ -32,6 +32,7 @@ export {
   normalizeWorkspaceLinks,
   publicWorkspaceLinks,
   resolveAccessToken,
+  resolveAccessTokenMode,
   verifyAccessToken,
 } from "./auth";
 // AuthZ
@@ -147,6 +148,7 @@ export type {
   NoopApiKeyProviderConfig,
 } from "./apiKey";
 export type {
+  AccessTokenMode,
   AccessTokenRefusal,
   AccessTokenVerifier,
   AccessTokenVerifierConfig,

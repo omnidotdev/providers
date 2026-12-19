@@ -166,7 +166,7 @@ async function verifyJwtAccessToken(
     );
   }
 
-  if (!payload.sub) {
+  if (typeof payload.sub !== "string" || payload.sub.length === 0) {
     throw new AccessTokenRefusedError(
       "Missing required 'sub' claim",
       ACCESS_TOKEN_REFUSAL.invalidToken,
@@ -248,12 +248,10 @@ async function introspectOpaqueToken(
       client_id?: string;
     };
 
-    // Gatekeeper already scopes the answer to the authenticating client; check
-    // it here too, and require a subject so the userinfo match always runs
-    if (
-      result.active === true &&
-      (result.client_id === undefined || result.client_id === client.clientId)
-    ) {
+    // Gatekeeper already scopes the answer to the authenticating client; also
+    // require the answer to name that client, and a subject so the userinfo
+    // match always runs
+    if (result.active === true && result.client_id === client.clientId) {
       if (typeof result.sub !== "string" || result.sub.length === 0) {
         throw new AccessTokenRefusedError(
           "Introspection returned no subject",

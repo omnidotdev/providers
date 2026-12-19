@@ -6,6 +6,7 @@ export {
   ACCESS_TOKEN_ERROR,
   createAccessTokenVerifier,
   isJwtFormat,
+  resolveAccessTokenMode,
 } from "../graphql/accessToken";
 export {
   AuthenticationError,
@@ -58,6 +59,7 @@ export {
 } from "./workspaceLinks";
 
 export type {
+  AccessTokenMode,
   AccessTokenVerifier,
   AccessTokenVerifierConfig,
   VerifiedAccessToken,

@@ -41,12 +41,13 @@ const hasScopeClaim = (payload: JWTPayload): boolean =>
   typeof payload.scope === "string";
 
 /**
- * jose error codes that mean the key set could not be read. A token whose key
- * is missing from the set (ERR_JWKS_NO_MATCHING_KEY) is deliberately a refusal:
- * a key rotated inside jose's 30 second refetch cooldown then reads as a 401
- * for that window rather than as an outage, which would let an unknown-key
- * token keep a cached session alive (an identity
- * provider outage), not that the token is bad
+ * jose error codes that mean the key set could not be read (an identity
+ * provider outage), not that the token is bad.
+ *
+ * A token whose key is missing from the set (ERR_JWKS_NO_MATCHING_KEY) is
+ * deliberately a refusal: a key rotated inside jose's 30 second refetch
+ * cooldown then reads as a 401 for that window rather than as an outage, which
+ * would let an unknown-key token keep a cached session alive
  */
 const KEY_SET_UNAVAILABLE_CODES = new Set([
   "ERR_JWKS_TIMEOUT",
@@ -57,8 +58,10 @@ const KEY_SET_UNAVAILABLE_CODES = new Set([
 
 /**
  * Whether a `jwtVerify` error is the token's fault (malformed, expired, badly
- * signed, another issuer, unknown key). jose errors carry a `code`; anything
- * without one, such as a network failure fetching the key set, is an outage
+ * signed, another issuer, unknown key). Only jose's own codes count, which all
+ * start with `ERR_J`; that prefix is what keeps a network failure fetching the
+ * key set an outage, since Bun's network errors also carry a `code`
+ * (`ECONNREFUSED`, `ENOTFOUND`, ...)
  */
 const isTokenFault = (err: unknown): boolean => {
   const code = (err as { code?: unknown } | null)?.code;

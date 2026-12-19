@@ -1,8 +1,12 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 
-import { ACCESS_TOKEN_ERROR, createAccessTokenVerifier } from "./accessToken";
+import {
+  ACCESS_TOKEN_ERROR,
+  createAccessTokenVerifier,
+  resolveAccessTokenMode,
+} from "./accessToken";
 import { AuthenticationError, createAuthQueryClient } from "./authentication";
 
 import type { JWTPayload, JWTVerifyGetKey } from "jose";
@@ -443,5 +447,521 @@ describe("createAccessTokenVerifier", () => {
       verifier.verify("new-token"),
       ACCESS_TOKEN_ERROR.userinfoUnavailable,
     );
+  });
+});
+
+const OTHER_RESOURCE = "https://api.other.example.dev";
+const MCP_RESOURCE = "https://mcp.example.dev/";
+
+/** A logger that records what the verifier says */
+const recordingLogger = () => {
+  const info: string[] = [];
+  const warn: string[] = [];
+  return {
+    info,
+    warn,
+    logger: {
+      info: (message: string) => info.push(message),
+      warn: (message: string) => warn.push(message),
+    },
+  };
+};
+
+/** Userinfo answering for an opaque token issued to `azp` */
+const okFrom = (azp?: string, sub = "user-1"): Userinfo => ({
+  status: 200,
+  body: { sub, email: "user@example.dev", ...(azp ? { azp } : {}) },
+});
+
+describe("createAccessTokenVerifier policy modes", () => {
+  const verifierFor = (
+    mode: "log" | "enforce",
+    respond: (token: string) => Userinfo = () => ok(),
+    extra: Partial<Parameters<typeof createAccessTokenVerifier>[0]> = {},
+  ) => {
+    const log = recordingLogger();
+    const userinfo = fakeUserinfo(respond);
+    const verifier = createAccessTokenVerifier({
+      authBaseUrl: ISSUER,
+      audience: RESOURCE,
+      jwks,
+      fetch: userinfo.fetchFn,
+      mode,
+      logger: log.logger,
+      ...extra,
+    });
+    return { verifier, log, userinfo };
+  };
+
+  it("logs its effective mode, audiences and clients once at creation", () => {
+    const { log } = verifierFor("log", undefined, {
+      clientIds: "app-1, app-2",
+    });
+
+    expect(log.info).toHaveLength(1);
+    expect(log.info[0]).toContain("mode=log");
+    expect(log.info[0]).toContain(RESOURCE);
+    expect(log.info[0]).toContain("clients=app-1,app-2");
+    expect(log.warn).toHaveLength(0);
+  });
+
+  it("warns at creation when no client ids are set", () => {
+    const { log } = verifierFor("enforce");
+    expect(log.warn.join(" ")).toContain("from any client");
+  });
+
+  it("stays quiet at creation for a caller that sets neither mode nor client ids", () => {
+    const log = recordingLogger();
+    createAccessTokenVerifier({
+      authBaseUrl: ISSUER,
+      audience: RESOURCE,
+      jwks,
+      fetch: fakeUserinfo(() => ok()).fetchFn,
+      logger: log.logger,
+    });
+
+    expect(log.info).toHaveLength(0);
+    expect(log.warn).toHaveLength(0);
+  });
+
+  it("refuses a JWT with no expiry", async () => {
+    const { verifier } = verifierFor("enforce");
+    const noExp = await new SignJWT({
+      iss: ISSUER,
+      sub: "user-1",
+      aud: RESOURCE,
+      scope: "openid",
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuedAt()
+      .sign(privateKey);
+
+    await expectCode(verifier.verify(noExp), ACCESS_TOKEN_ERROR.invalidToken);
+  });
+
+  for (const [label, aud] of [
+    ["another API's", [OTHER_RESOURCE]],
+    ["an MCP server's", [MCP_RESOURCE]],
+  ] as const) {
+    it(`refuses ${label} JWT in enforce mode and accepts it with one warning in log mode`, async () => {
+      const token = await accessToken({ aud: [...aud] });
+
+      const enforced = verifierFor("enforce");
+      await expectCode(
+        enforced.verifier.verify(token),
+        ACCESS_TOKEN_ERROR.invalidAudience,
+      );
+      expect(enforced.userinfo.calls).toHaveLength(0);
+
+      const logged = verifierFor("log");
+      expect((await logged.verifier.verify(token)).claims.sub).toBe("user-1");
+      await logged.verifier.verify(token);
+      const warnings = logged.log.warn.filter((w) =>
+        w.includes("INVALID_TOKEN_AUDIENCE"),
+      );
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(`azp=${CLIENT_ID}`);
+    });
+  }
+
+  it("accepts in log mode what the old check accepted: no sub, an unusual typ, a subject mismatch", async () => {
+    const noSub = await accessToken({ sub: undefined });
+    const logoutTyped = await sign(
+      { iss: ISSUER, sub: "user-1", aud: RESOURCE, scope: "openid" },
+      { typ: "logout+jwt" },
+    );
+
+    const logged = verifierFor("log");
+    expect((await logged.verifier.verify(noSub)).claims.sub).toBe("user-1");
+    expect((await logged.verifier.verify(logoutTyped)).claims.sub).toBe(
+      "user-1",
+    );
+
+    const mismatch = verifierFor("log", () => ok("user-2"));
+    expect(
+      (await mismatch.verifier.verify(await accessToken())).claims.sub,
+    ).toBe("user-2");
+    expect(mismatch.log.warn.join(" ")).toContain("SUBJECT_MISMATCH");
+
+    const enforced = verifierFor("enforce", () => ok("user-2"));
+    await expectCode(
+      enforced.verifier.verify(await accessToken()),
+      ACCESS_TOKEN_ERROR.subjectMismatch,
+    );
+    await expectCode(
+      verifierFor("enforce").verifier.verify(logoutTyped),
+      ACCESS_TOKEN_ERROR.invalidToken,
+    );
+  });
+
+  it("warns about a subject mismatch on a JWT log mode accepted the old way", async () => {
+    const { verifier, log } = verifierFor("log", () => ok("user-2"));
+    await verifier.verify(await accessToken({ aud: OTHER_RESOURCE }));
+
+    expect(log.warn.join(" ")).toContain("INVALID_TOKEN_AUDIENCE");
+    expect(log.warn.join(" ")).toContain("SUBJECT_MISMATCH");
+  });
+
+  it("says once when it stops logging new mismatches", async () => {
+    const { verifier, log } = verifierFor(
+      "log",
+      (token) => okFrom(`client-${token}`),
+      { clientIds: "app-1" },
+    );
+    for (let i = 0; i < 1005; i++) await verifier.verify(`opaque-${i}`);
+
+    const mismatches = log.warn.filter((w) =>
+      w.includes("INVALID_TOKEN_CLIENT"),
+    );
+    const suppressed = log.warn.filter((w) => w.includes("suppressed"));
+    expect(mismatches).toHaveLength(1000);
+    expect(suppressed).toHaveLength(1);
+  });
+
+  it("refuses expired, wrong-issuer and forged JWTs in both modes", async () => {
+    const expired = await new SignJWT({
+      iss: ISSUER,
+      sub: "user-1",
+      aud: RESOURCE,
+      scope: "openid",
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuedAt(Math.floor(Date.now() / 1000) - 7200)
+      .setExpirationTime(Math.floor(Date.now() / 1000) - 3600)
+      .sign(privateKey);
+    const wrongIssuer = await accessToken({ iss: "https://evil.example.dev" });
+    const other = await generateKeyPair("RS256");
+    const forged = await sign(
+      { iss: ISSUER, sub: "user-1", aud: RESOURCE, scope: "openid" },
+      { key: other.privateKey },
+    );
+
+    for (const mode of ["log", "enforce"] as const) {
+      for (const token of [expired, wrongIssuer, forged]) {
+        const { verifier, userinfo } = verifierFor(mode);
+        await expectCode(
+          verifier.verify(token),
+          ACCESS_TOKEN_ERROR.invalidToken,
+        );
+        expect(userinfo.calls).toHaveLength(0);
+      }
+    }
+  });
+
+  it("refuses in both modes when userinfo refuses the token", async () => {
+    for (const mode of ["log", "enforce"] as const) {
+      const { verifier } = verifierFor(mode, () => ({ status: 401 }));
+      await expectCode(
+        verifier.verify(await accessToken({ aud: OTHER_RESOURCE })),
+        mode === "log"
+          ? ACCESS_TOKEN_ERROR.userinfoRejected
+          : ACCESS_TOKEN_ERROR.invalidAudience,
+      );
+    }
+  });
+
+  it("treats an audience that normalizes to nothing as refusing every JWT", async () => {
+    for (const audience of ["/", [""], "//"]) {
+      const { verifier } = verifierFor("enforce", undefined, { audience });
+      await expectCode(
+        verifier.verify(await accessToken()),
+        ACCESS_TOKEN_ERROR.invalidAudience,
+      );
+    }
+  });
+
+  it("refuses every JWT before reading the key set when no audience is set, as before", async () => {
+    let keyReads = 0;
+    const countingJwks = (async (...args: Parameters<JWTVerifyGetKey>) => {
+      keyReads++;
+      return jwks(...args);
+    }) as JWTVerifyGetKey;
+    const downJwks = (async () => {
+      keyReads++;
+      throw Object.assign(new Error("JWKS timeout"), {
+        code: "ERR_JWKS_TIMEOUT",
+      });
+    }) as unknown as JWTVerifyGetKey;
+    const other = await generateKeyPair("RS256");
+    const forged = await sign(
+      { iss: ISSUER, sub: "user-1", aud: RESOURCE, scope: "openid" },
+      { key: other.privateKey },
+    );
+
+    // Unset audience with the default mode, as existing callers construct it
+    for (const keySet of [countingJwks, downJwks]) {
+      for (const token of [await accessToken(), forged]) {
+        const verifier = createAccessTokenVerifier({
+          authBaseUrl: ISSUER,
+          jwks: keySet,
+          fetch: fakeUserinfo(() => ok()).fetchFn,
+        });
+        await expectCode(
+          verifier.verify(token),
+          ACCESS_TOKEN_ERROR.invalidAudience,
+        );
+      }
+    }
+    expect(keyReads).toBe(0);
+
+    // `log` mode still checks the signature first
+    const { verifier } = verifierFor("log", undefined, {
+      audience: [],
+      jwks: countingJwks,
+    });
+    expect((await verifier.verify(await accessToken())).claims.sub).toBe(
+      "user-1",
+    );
+    expect(keyReads).toBe(1);
+  });
+
+  it("does not drop another verifier's cached claims when refusing by its own policy", async () => {
+    const queryClient = createAuthQueryClient();
+    const token = await accessToken();
+    const { verifier: apiA } = verifierFor("enforce", undefined, {
+      queryClient,
+    });
+    await apiA.verify(token);
+
+    const { verifier: apiB } = verifierFor("enforce", undefined, {
+      queryClient,
+      audience: OTHER_RESOURCE,
+    });
+    await expectCode(apiB.verify(token), ACCESS_TOKEN_ERROR.invalidAudience);
+
+    expect(apiA.getCachedClaims(token)?.sub).toBe("user-1");
+  });
+
+  describe("opaque tokens bound to the API's clients", () => {
+    it("accepts a token userinfo says was issued to one of the API's clients", async () => {
+      const { verifier } = verifierFor("enforce", () => okFrom("app-2"), {
+        clientIds: ["app-1", "app-2"],
+      });
+      expect((await verifier.verify("opaque")).claims.sub).toBe("user-1");
+    });
+
+    it("refuses another client's or an unnamed client's token in enforce mode", async () => {
+      for (const azp of ["someone-else", undefined]) {
+        const { verifier } = verifierFor("enforce", () => okFrom(azp), {
+          clientIds: "app-1",
+        });
+        await expectCode(
+          verifier.verify("opaque"),
+          ACCESS_TOKEN_ERROR.invalidClient,
+        );
+      }
+    });
+
+    it("accepts it with one warning per client in log mode", async () => {
+      const { verifier, log } = verifierFor(
+        "log",
+        () => okFrom("someone-else"),
+        { clientIds: "app-1" },
+      );
+      await verifier.verify("opaque-1");
+      await verifier.verify("opaque-2");
+
+      const warnings = log.warn.filter((w) =>
+        w.includes("INVALID_TOKEN_CLIENT"),
+      );
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("azp=someone-else");
+    });
+
+    it("leaves opaque tokens unbound when no client ids are set", async () => {
+      const { verifier } = verifierFor("enforce", () => okFrom("anyone"));
+      expect((await verifier.verify("opaque")).claims.sub).toBe("user-1");
+    });
+  });
+
+  describe("signing key outage", () => {
+    const failingJwks = (async () => {
+      throw Object.assign(new Error("JWKS timeout"), {
+        code: "ERR_JWKS_TIMEOUT",
+      });
+    }) as unknown as JWTVerifyGetKey;
+
+    it("serves a token's last verified claims within the grace window", async () => {
+      const queryClient = createAuthQueryClient();
+      const token = await accessToken();
+      const { verifier } = verifierFor("enforce", undefined, { queryClient });
+      await verifier.verify(token);
+
+      const { verifier: duringOutage, log } = verifierFor(
+        "enforce",
+        undefined,
+        { queryClient, jwks: failingJwks },
+      );
+      const { claims, jwt } = await duringOutage.verify(token);
+
+      expect(claims.sub).toBe("user-1");
+      expect(jwt?.sub).toBe("user-1");
+      expect(log.warn.join(" ")).toContain("signing keys unavailable");
+    });
+
+    it("logs the outage grace once, not on every request", async () => {
+      const queryClient = createAuthQueryClient();
+      const token = await accessToken();
+      const { verifier } = verifierFor("enforce", undefined, { queryClient });
+      await verifier.verify(token);
+
+      const { verifier: duringOutage, log } = verifierFor(
+        "enforce",
+        undefined,
+        { queryClient, jwks: failingJwks },
+      );
+      await duringOutage.verify(token);
+      await duringOutage.verify(token);
+
+      expect(
+        log.warn.filter((line) => line.includes("signing keys unavailable")),
+      ).toHaveLength(1);
+    });
+
+    it("refuses a signed-out token during an outage once its claims are stale", async () => {
+      const queryClient = createAuthQueryClient();
+      const token = await accessToken();
+      let signedOut = false;
+      const respond = (): Userinfo => (signedOut ? { status: 401 } : ok());
+      const { verifier } = verifierFor("enforce", respond, { queryClient });
+      await verifier.verify(token);
+
+      // Sign out, and let the cached claims go stale (past the 30 second
+      // staleTime, inside the outage grace)
+      signedOut = true;
+      const key = ["UserInfo", { accessToken: token }];
+      queryClient.setQueryData(key, queryClient.getQueryData(key), {
+        updatedAt: Date.now() - 60_000,
+      });
+
+      const { verifier: duringOutage, userinfo } = verifierFor(
+        "enforce",
+        respond,
+        { queryClient, jwks: failingJwks },
+      );
+      await expectCode(
+        duringOutage.verify(token),
+        ACCESS_TOKEN_ERROR.userinfoRejected,
+      );
+      expect(userinfo.calls).toHaveLength(1);
+      expect(queryClient.getQueryData(key)).toBeUndefined();
+    });
+
+    it("refuses a token that is not yet valid during an outage", async () => {
+      const queryClient = createAuthQueryClient();
+      const notYet = await accessToken({
+        nbf: Math.floor(Date.now() / 1000) + 600,
+      });
+      queryClient.setQueryData(["UserInfo", { accessToken: notYet }], {
+        sub: "user-1",
+      });
+
+      const { verifier } = verifierFor("enforce", undefined, {
+        queryClient,
+        jwks: failingJwks,
+      });
+      await expectCode(
+        verifier.verify(notYet),
+        ACCESS_TOKEN_ERROR.invalidToken,
+      );
+    });
+
+    it("refuses an expired token during an outage even with cached claims", async () => {
+      const queryClient = createAuthQueryClient();
+      const expired = await new SignJWT({
+        iss: ISSUER,
+        sub: "user-1",
+        aud: RESOURCE,
+        scope: "openid",
+      })
+        .setProtectedHeader({ alg: "RS256", kid: "k1" })
+        .setIssuedAt(Math.floor(Date.now() / 1000) - 7200)
+        .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+        .sign(privateKey);
+      queryClient.setQueryData(["UserInfo", { accessToken: expired }], {
+        sub: "user-1",
+      });
+
+      const { verifier } = verifierFor("enforce", undefined, {
+        queryClient,
+        jwks: failingJwks,
+      });
+      await expectCode(
+        verifier.verify(expired),
+        ACCESS_TOKEN_ERROR.invalidToken,
+      );
+    });
+
+    it("never serves a token refused for its subject on a later use during an outage", async () => {
+      const queryClient = createAuthQueryClient();
+      const token = await accessToken();
+
+      const { verifier } = verifierFor("enforce", () => ok("user-2"), {
+        queryClient,
+      });
+      await expectCode(
+        verifier.verify(token),
+        ACCESS_TOKEN_ERROR.subjectMismatch,
+      );
+
+      const { verifier: duringOutage } = verifierFor("enforce", undefined, {
+        queryClient,
+        jwks: failingJwks,
+      });
+      await expectCode(
+        duringOutage.verify(token),
+        ACCESS_TOKEN_ERROR.userinfoUnavailable,
+      );
+    });
+
+    it("does not let a shared cache carry one API's token to another during an outage", async () => {
+      const queryClient = createAuthQueryClient();
+      const token = await accessToken();
+      const { verifier: apiA } = verifierFor("enforce", undefined, {
+        queryClient,
+      });
+      await apiA.verify(token);
+
+      const { verifier: apiB } = verifierFor("enforce", undefined, {
+        queryClient,
+        jwks: failingJwks,
+        audience: OTHER_RESOURCE,
+      });
+      await expectCode(apiB.verify(token), ACCESS_TOKEN_ERROR.invalidAudience);
+    });
+
+    it("reports an outage, not a refusal, for a token it never resolved", async () => {
+      for (const mode of ["log", "enforce"] as const) {
+        const { verifier } = verifierFor(mode, undefined, {
+          jwks: failingJwks,
+        });
+        await expectCode(
+          verifier.verify(await accessToken()),
+          ACCESS_TOKEN_ERROR.userinfoUnavailable,
+        );
+      }
+    });
+  });
+});
+
+describe("resolveAccessTokenMode", () => {
+  it("reads log and enforce, ignoring case and spaces", () => {
+    expect(resolveAccessTokenMode(" Enforce ")).toBe("enforce");
+    expect(resolveAccessTokenMode("log")).toBe("log");
+  });
+
+  it("falls back to log with a warning when unset or mistyped", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(resolveAccessTokenMode(undefined)).toBe("log");
+    expect(resolveAccessTokenMode("enforced", "AUTH_MODE")).toBe("log");
+    expect(resolveAccessTokenMode("true")).toBe("log");
+
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("not set");
+    expect(String(warn.mock.calls[1]?.[0])).toContain(
+      'AUTH_MODE is "enforced"',
+    );
+    warn.mockRestore();
   });
 });

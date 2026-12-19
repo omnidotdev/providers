@@ -32,7 +32,29 @@ type AccessTokenVerifierConfig = {
     jwks?: JWTVerifyGetKey;
     /** Fetch override (tests) */
     fetch?: typeof fetch;
+    /**
+     * The API's own first-party OAuth client ids. An opaque access token is
+     * accepted only when userinfo names one of them as its issuing client
+     * (`azp`), which refuses another product's token and a self-registered
+     * client's token. Gatekeeper sends `azp` from gatekeeper-app-omni#307 on;
+     * before that deploy, `enforce` mode refuses every opaque token. Unset or
+     * empty keeps opaque tokens unbound (any client), with a warning at creation
+     */
+    clientIds?: string | readonly string[];
+    /**
+     * `enforce` (default) refuses every token the checks above refuse. `log`
+     * is the rollout step: a token refused only by this API's policy (audience,
+     * token type, `scope`, subject or client) is still accepted the old way
+     * (signature and issuer, then userinfo) and a warning is logged once per
+     * reason, audience and client. Expired, forged or malformed tokens and
+     * userinfo refusals are refused in both modes. See `resolveAccessTokenMode`
+     */
+    mode?: AccessTokenMode;
+    /** Logger for the creation line and policy warnings (defaults to `console`) */
+    logger?: Pick<Console, "info" | "warn">;
 };
+/** Whether the API refuses or only logs tokens its policy would refuse */
+type AccessTokenMode = "log" | "enforce";
 type VerifiedAccessToken = {
     /** Userinfo claims for the token, the authoritative identity */
     claims: UserInfoClaims;
@@ -62,7 +84,16 @@ declare const ACCESS_TOKEN_ERROR: {
     readonly userinfoRejected: "USERINFO_REJECTED";
     readonly userinfoUnavailable: "USERINFO_UNAVAILABLE";
     readonly subjectMismatch: "SUBJECT_MISMATCH";
+    readonly invalidClient: "INVALID_TOKEN_CLIENT";
 };
+/**
+ * Read an access token mode from config (e.g. `AUTH_AUDIENCE_MODE`). Unset
+ * means `log`, with a warning (the rollout default); an unrecognized value also
+ * means `log` with a warning naming it, so a typo never silently picks a mode
+ * @param value - Raw config value
+ * @param name - Config name for the warnings
+ */
+declare const resolveAccessTokenMode: (value: string | undefined, name?: string) => AccessTokenMode;
 /** Whether a bearer token is a JWT (three dot-separated parts) */
 declare const isJwtFormat: (token: string) => boolean;
 /**
@@ -73,5 +104,5 @@ declare const isJwtFormat: (token: string) => boolean;
  * @param config - Identity provider URLs and the API's accepted audiences
  */
 declare const createAccessTokenVerifier: (config: AccessTokenVerifierConfig) => AccessTokenVerifier;
-export type { AccessTokenVerifier, AccessTokenVerifierConfig, VerifiedAccessToken, };
-export { ACCESS_TOKEN_ERROR, createAccessTokenVerifier, isJwtFormat };
+export type { AccessTokenMode, AccessTokenVerifier, AccessTokenVerifierConfig, VerifiedAccessToken, };
+export { ACCESS_TOKEN_ERROR, createAccessTokenVerifier, isJwtFormat, resolveAccessTokenMode, };

@@ -190,9 +190,10 @@ describe("resolveAccessToken", () => {
       const idp = fakeIdp();
       const token = await accessToken({ iss: "https://evil.example.dev" });
 
-      await expect(
+      await expectRefused(
         resolveAccessToken(token, config(idp.doFetch)),
-      ).rejects.toThrow();
+        ACCESS_TOKEN_REFUSAL.invalidToken,
+      );
       expect(idp.calls).toHaveLength(0);
     });
 
@@ -424,6 +425,7 @@ describe("resolveAccessToken", () => {
       const answers = [
         { active: true, sub: "user-1", client_id: "someone-else" },
         { active: true, client_id: "app" },
+        { active: true, sub: "user-1" },
       ];
 
       for (const answer of answers) {

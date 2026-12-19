@@ -22,8 +22,10 @@ declare const isAccessTokenType: (typ: string | undefined) => boolean;
 declare const hasScopeClaim: (payload: JWTPayload) => boolean;
 /**
  * Whether a `jwtVerify` error is the token's fault (malformed, expired, badly
- * signed, another issuer, unknown key). jose errors carry a `code`; anything
- * without one, such as a network failure fetching the key set, is an outage
+ * signed, another issuer, unknown key). Only jose's own codes count, which all
+ * start with `ERR_J`; that prefix is what keeps a network failure fetching the
+ * key set an outage, since Bun's network errors also carry a `code`
+ * (`ECONNREFUSED`, `ENOTFOUND`, ...)
  */
 declare const isTokenFault: (err: unknown) => boolean;
 export { hasAcceptedAudience, hasScopeClaim, isAccessTokenType, isTokenFault, normalizeIdentifier, toAudienceList, };
