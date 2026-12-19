@@ -3613,15 +3613,16 @@ var createAccessTokenVerifier = (config) => {
         const { payload, typ } = readUnverifiedJwt(token);
         const claims = await readClaims(token);
         warnOutage("[auth] Signing key unavailable or unknown, the token was checked by userinfo alone (log mode)");
+        if (payload.sub !== claims.sub) {
+          queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
+          throw new AuthenticationError("Userinfo subject does not match the token", ACCESS_TOKEN_ERROR.subjectMismatch);
+        }
         try {
           checkPolicy(payload, typ);
         } catch (policy) {
           if (!(policy instanceof PolicyRefusal))
             throw policy;
           warnOnce(policy.code, payload.aud, payload.azp);
-        }
-        if (typeof payload.sub === "string" && payload.sub !== claims.sub) {
-          warnOnce(ACCESS_TOKEN_ERROR.subjectMismatch, payload.aud, payload.azp);
         }
         return { claims, jwt: payload };
       }

@@ -663,6 +663,16 @@ const createAccessTokenVerifier = (
         warnOutage(
           "[auth] Signing key unavailable or unknown, the token was checked by userinfo alone (log mode)",
         );
+        // The signature is unchecked, so the decoded payload is returned only
+        // when userinfo describes the same subject: a mismatch is refused in
+        // both modes (this whole path was refused before log mode existed)
+        if (payload.sub !== claims.sub) {
+          queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
+          throw new AuthenticationError(
+            "Userinfo subject does not match the token",
+            ACCESS_TOKEN_ERROR.subjectMismatch,
+          );
+        }
         // Userinfo accepted it, so record what the policy would refuse, as
         // for a verified token; never refused here
         try {
@@ -670,13 +680,6 @@ const createAccessTokenVerifier = (
         } catch (policy) {
           if (!(policy instanceof PolicyRefusal)) throw policy;
           warnOnce(policy.code, payload.aud, payload.azp);
-        }
-        if (typeof payload.sub === "string" && payload.sub !== claims.sub) {
-          warnOnce(
-            ACCESS_TOKEN_ERROR.subjectMismatch,
-            payload.aud,
-            payload.azp,
-          );
         }
         return { claims, jwt: payload };
       }

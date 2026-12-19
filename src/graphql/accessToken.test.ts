@@ -1155,6 +1155,16 @@ describe("createAccessTokenVerifier policy modes", () => {
       expect(userinfo.calls).toHaveLength(1);
     });
 
+    it("refuses a subject mismatch for a token left to userinfo in log mode", async () => {
+      const { verifier } = verifierFor("log", () => ok("user-2"), {
+        jwks: failingJwks,
+      });
+      await expectCode(
+        verifier.verify(await accessToken()),
+        ACCESS_TOKEN_ERROR.subjectMismatch,
+      );
+    });
+
     it("still records policy mismatches for a token left to userinfo in log mode", async () => {
       const { verifier, log } = verifierFor("log", undefined, {
         jwks: failingJwks,
