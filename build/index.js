@@ -80996,6 +80996,7 @@ var resolveAccessTokenMode = (value, name = "AUTH_AUDIENCE_MODE") => {
   return "log";
 };
 var OUTAGE_GRACE_MS = 5 * 60000;
+var OUTAGE_WARNING_INTERVAL_MS = 60000;
 var isJwtFormat = (token) => token.split(".").length === 3;
 var createAccessTokenVerifier = (config) => {
   const baseUrl = normalizeIdentifier(config.authBaseUrl);
@@ -81007,9 +81008,11 @@ var createAccessTokenVerifier = (config) => {
   const mode = config.mode ?? "enforce";
   const logger = config.logger ?? console;
   const clientIds = (typeof config.clientIds === "string" ? config.clientIds.split(",") : [...config.clientIds ?? []]).map((value) => value.trim()).filter((value) => value.length > 0);
-  logger.info(`[auth] Access token check: mode=${mode} audiences=${audiences.join(",") || "(none, every JWT refused)"} clients=${clientIds.join(",") || "(any)"}`);
-  if (clientIds.length === 0) {
-    logger.warn("[auth] No client ids configured, opaque access tokens from any client are accepted");
+  if (config.mode !== undefined || config.clientIds !== undefined) {
+    logger.info(`[auth] Access token check: mode=${mode} audiences=${audiences.join(",") || "(none, every JWT refused)"} clients=${clientIds.join(",") || "(any)"}`);
+    if (clientIds.length === 0) {
+      logger.warn("[auth] No client ids configured, opaque access tokens from any client are accepted");
+    }
   }
   const warned = new Set;
   let warnedCapReached = false;
@@ -81029,6 +81032,15 @@ var createAccessTokenVerifier = (config) => {
     warned.add(key);
     logger.warn(`[auth] ${code} (log mode, accepted): aud=${audience} azp=${client}`);
   };
+  const outageWarnedAt = new Map;
+  const warnOutage = (message) => {
+    const now = Date.now();
+    const last = outageWarnedAt.get(message);
+    if (last !== undefined && now - last < OUTAGE_WARNING_INTERVAL_MS)
+      return;
+    outageWarnedAt.set(message, now);
+    logger.warn(message);
+  };
   let jwks = config.jwks;
   const getJwks = () => {
     jwks ??= createRemoteJWKSet(new URL(config.jwksUrl ?? `${baseUrl}/jwks`));
@@ -81043,7 +81055,10 @@ var createAccessTokenVerifier = (config) => {
     }
     let payload;
     try {
-      ({ payload } = await jwtVerify(token, getJwks(), { issuer }));
+      ({ payload } = await jwtVerify(token, getJwks(), {
+        issuer,
+        requiredClaims: ["exp"]
+      }));
     } catch (err) {
       if (!isTokenFault(err)) {
         throw new AuthenticationError("Identity provider signing keys are unavailable", ACCESS_TOKEN_ERROR.userinfoUnavailable);
@@ -81108,7 +81123,7 @@ var createAccessTokenVerifier = (config) => {
       }
       const state = queryClient.getQueryState(queryKey(token));
       if (state?.data !== undefined && Date.now() - state.dataUpdatedAt <= OUTAGE_GRACE_MS) {
-        console.warn("[auth] Identity provider unavailable, serving the token's last verified claims");
+        warnOutage("[auth] Identity provider unavailable, serving the token's last verified claims");
         return state.data;
       }
       throw err;
@@ -81123,7 +81138,7 @@ var createAccessTokenVerifier = (config) => {
   };
   const verifyJwtWithGrace = async (token) => {
     try {
-      return { jwt: await verifyJwt(token) };
+      return await verifyJwt(token);
     } catch (err) {
       if (!(err instanceof AuthenticationError) || err.code !== ACCESS_TOKEN_ERROR.userinfoUnavailable) {
         throw err;
@@ -81133,13 +81148,14 @@ var createAccessTokenVerifier = (config) => {
         throw err;
       }
       const payload = decodeJwt(token);
-      if (payload.iss !== issuer || typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()) {
+      const now = Date.now();
+      if (payload.iss !== issuer || typeof payload.exp !== "number" || payload.exp * 1000 <= now || payload.nbf !== undefined && (typeof payload.nbf !== "number" || payload.nbf * 1000 > now)) {
         queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
-        throw new AuthenticationError("Access token issuer or expiry is invalid", ACCESS_TOKEN_ERROR.invalidToken);
+        throw new AuthenticationError("Access token issuer or validity period is invalid", ACCESS_TOKEN_ERROR.invalidToken);
       }
       checkPolicy(payload, decodeProtectedHeader(token).typ);
-      logger.warn("[auth] Identity provider signing keys unavailable, serving the token's last verified claims");
-      return { jwt: payload, cachedClaims: state.data };
+      warnOutage("[auth] Identity provider signing keys unavailable, checking the token against its last verified claims");
+      return payload;
     }
   };
   const verify = async (token) => {
@@ -81152,9 +81168,8 @@ var createAccessTokenVerifier = (config) => {
       return { claims, jwt: null };
     }
     let jwt;
-    let cachedClaims;
     try {
-      ({ jwt, cachedClaims } = await verifyJwtWithGrace(token));
+      jwt = await verifyJwtWithGrace(token);
     } catch (err) {
       if (!(err instanceof PolicyRefusal) || !err.payload)
         throw err;
@@ -81166,7 +81181,7 @@ var createAccessTokenVerifier = (config) => {
       }
       return { claims, jwt: payload };
     }
-    const claims = cachedClaims ?? await readClaims(token);
+    const claims = await readClaims(token);
     if (jwt.sub !== claims.sub) {
       applyPolicy(token, new PolicyRefusal("Userinfo subject does not match the token", ACCESS_TOKEN_ERROR.subjectMismatch), jwt.aud, jwt.azp);
     }

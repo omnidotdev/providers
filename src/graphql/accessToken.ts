@@ -114,7 +114,11 @@ const ACCESS_TOKEN_ERROR = {
  * being bad, which `log` mode waives. Still an `AuthenticationError`
  */
 class PolicyRefusal extends AuthenticationError {
-  /** The token's verified payload, when the signature was already checked */
+  /**
+   * The token's payload, once its signature, issuer and expiry are established:
+   * verified against the key set, or during a signing key outage decoded from a
+   * token this cache already verified
+   */
   readonly payload?: JWTPayload;
 
   constructor(message: string, code: string, payload?: JWTPayload) {
@@ -160,6 +164,9 @@ const resolveAccessTokenMode = (
  */
 const OUTAGE_GRACE_MS = 5 * 60_000;
 
+/** How often each kind of outage grace warning may repeat */
+const OUTAGE_WARNING_INTERVAL_MS = 60_000;
+
 /** Whether a bearer token is a JWT (three dot-separated parts) */
 const isJwtFormat = (token: string): boolean => token.split(".").length === 3;
 
@@ -189,13 +196,17 @@ const createAccessTokenVerifier = (
     .map((value) => value.trim())
     .filter((value) => value.length > 0);
 
-  logger.info(
-    `[auth] Access token check: mode=${mode} audiences=${audiences.join(",") || "(none, every JWT refused)"} clients=${clientIds.join(",") || "(any)"}`,
-  );
-  if (clientIds.length === 0) {
-    logger.warn(
-      "[auth] No client ids configured, opaque access tokens from any client are accepted",
+  // Only a caller that opted into the token policy (a mode or client ids) is
+  // told about it, so existing callers stay quiet
+  if (config.mode !== undefined || config.clientIds !== undefined) {
+    logger.info(
+      `[auth] Access token check: mode=${mode} audiences=${audiences.join(",") || "(none, every JWT refused)"} clients=${clientIds.join(",") || "(any)"}`,
     );
+    if (clientIds.length === 0) {
+      logger.warn(
+        "[auth] No client ids configured, opaque access tokens from any client are accepted",
+      );
+    }
   }
 
   const warned = new Set<string>();
@@ -221,6 +232,16 @@ const createAccessTokenVerifier = (
     );
   };
 
+  const outageWarnedAt = new Map<string, number>();
+  /** Log an outage grace warning at most once a minute per kind of outage */
+  const warnOutage = (message: string): void => {
+    const now = Date.now();
+    const last = outageWarnedAt.get(message);
+    if (last !== undefined && now - last < OUTAGE_WARNING_INTERVAL_MS) return;
+    outageWarnedAt.set(message, now);
+    logger.warn(message);
+  };
+
   let jwks: JWTVerifyGetKey | undefined = config.jwks;
   const getJwks = (): JWTVerifyGetKey => {
     jwks ??= createRemoteJWKSet(new URL(config.jwksUrl ?? `${baseUrl}/jwks`));
@@ -241,7 +262,10 @@ const createAccessTokenVerifier = (
 
     let payload: JWTPayload;
     try {
-      ({ payload } = await jwtVerify(token, getJwks(), { issuer }));
+      ({ payload } = await jwtVerify(token, getJwks(), {
+        issuer,
+        requiredClaims: ["exp"],
+      }));
     } catch (err) {
       // A key set the identity provider cannot serve is an outage, not a bad
       // token, so it must not sign anyone out
@@ -259,7 +283,7 @@ const createAccessTokenVerifier = (
     }
 
     // Policy checks run after the signature, so a waived refusal in `log`
-    // mode always carries a verified payload
+    // mode always carries a payload whose signature was checked
     checkPolicy(payload, typ);
     return payload;
   };
@@ -391,7 +415,7 @@ const createAccessTokenVerifier = (
         state?.data !== undefined &&
         Date.now() - state.dataUpdatedAt <= OUTAGE_GRACE_MS
       ) {
-        console.warn(
+        warnOutage(
           "[auth] Identity provider unavailable, serving the token's last verified claims",
         );
         return state.data;
@@ -420,14 +444,13 @@ const createAccessTokenVerifier = (
   };
 
   /**
-   * Verify a JWT, serving the token's last verified claims through a signing
-   * key outage within the same grace as a userinfo outage
+   * Verify a JWT, riding out a signing key outage within the same grace as a
+   * userinfo outage for a token this cache already verified. Userinfo is still
+   * asked afterwards, so a signed-out token stays refused
    */
-  const verifyJwtWithGrace = async (
-    token: string,
-  ): Promise<{ jwt: JWTPayload; cachedClaims?: UserInfoClaims }> => {
+  const verifyJwtWithGrace = async (token: string): Promise<JWTPayload> => {
     try {
-      return { jwt: await verifyJwt(token) };
+      return await verifyJwt(token);
     } catch (err) {
       if (
         !(err instanceof AuthenticationError) ||
@@ -446,26 +469,30 @@ const createAccessTokenVerifier = (
 
       // The signature cannot be checked without the key set, but cached claims
       // mean a verifier on this cache did check it. Everything else is checked
-      // again here: issuer and expiry, then this API's own policy, since the
-      // cache may be shared with a verifier for another API
+      // again here: issuer, expiry and not-before (as `jwtVerify` checks
+      // them), then this API's own policy, since the cache may be shared with
+      // a verifier for another API
       const payload = decodeJwt(token);
+      const now = Date.now();
       if (
         payload.iss !== issuer ||
         typeof payload.exp !== "number" ||
-        payload.exp * 1000 <= Date.now()
+        payload.exp * 1000 <= now ||
+        (payload.nbf !== undefined &&
+          (typeof payload.nbf !== "number" || payload.nbf * 1000 > now))
       ) {
         queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
         throw new AuthenticationError(
-          "Access token issuer or expiry is invalid",
+          "Access token issuer or validity period is invalid",
           ACCESS_TOKEN_ERROR.invalidToken,
         );
       }
       checkPolicy(payload, decodeProtectedHeader(token).typ);
 
-      logger.warn(
-        "[auth] Identity provider signing keys unavailable, serving the token's last verified claims",
+      warnOutage(
+        "[auth] Identity provider signing keys unavailable, checking the token against its last verified claims",
       );
-      return { jwt: payload, cachedClaims: state.data };
+      return payload;
     }
   };
 
@@ -493,9 +520,8 @@ const createAccessTokenVerifier = (
     }
 
     let jwt: JWTPayload;
-    let cachedClaims: UserInfoClaims | undefined;
     try {
-      ({ jwt, cachedClaims } = await verifyJwtWithGrace(token));
+      jwt = await verifyJwtWithGrace(token);
     } catch (err) {
       if (!(err instanceof PolicyRefusal) || !err.payload) throw err;
 
@@ -511,7 +537,9 @@ const createAccessTokenVerifier = (
       return { claims, jwt: payload };
     }
 
-    const claims = cachedClaims ?? (await readClaims(token));
+    // Always ask userinfo: it falls back to cached claims only when it cannot
+    // answer, and a refusal (a signed-out token) drops them
+    const claims = await readClaims(token);
 
     // OIDC Core 5.3.2: userinfo must describe the token's own subject
     if (jwt.sub !== claims.sub) {

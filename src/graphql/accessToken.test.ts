@@ -510,6 +510,35 @@ describe("createAccessTokenVerifier policy modes", () => {
     expect(log.warn.join(" ")).toContain("from any client");
   });
 
+  it("stays quiet at creation for a caller that sets neither mode nor client ids", () => {
+    const log = recordingLogger();
+    createAccessTokenVerifier({
+      authBaseUrl: ISSUER,
+      audience: RESOURCE,
+      jwks,
+      fetch: fakeUserinfo(() => ok()).fetchFn,
+      logger: log.logger,
+    });
+
+    expect(log.info).toHaveLength(0);
+    expect(log.warn).toHaveLength(0);
+  });
+
+  it("refuses a JWT with no expiry", async () => {
+    const { verifier } = verifierFor("enforce");
+    const noExp = await new SignJWT({
+      iss: ISSUER,
+      sub: "user-1",
+      aud: RESOURCE,
+      scope: "openid",
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuedAt()
+      .sign(privateKey);
+
+    await expectCode(verifier.verify(noExp), ACCESS_TOKEN_ERROR.invalidToken);
+  });
+
   for (const [label, aud] of [
     ["another API's", [OTHER_RESOURCE]],
     ["an MCP server's", [MCP_RESOURCE]],
@@ -706,6 +735,73 @@ describe("createAccessTokenVerifier policy modes", () => {
       expect(claims.sub).toBe("user-1");
       expect(jwt?.sub).toBe("user-1");
       expect(log.warn.join(" ")).toContain("signing keys unavailable");
+    });
+
+    it("logs the outage grace once, not on every request", async () => {
+      const queryClient = createAuthQueryClient();
+      const token = await accessToken();
+      const { verifier } = verifierFor("enforce", undefined, { queryClient });
+      await verifier.verify(token);
+
+      const { verifier: duringOutage, log } = verifierFor(
+        "enforce",
+        undefined,
+        { queryClient, jwks: failingJwks },
+      );
+      await duringOutage.verify(token);
+      await duringOutage.verify(token);
+
+      expect(
+        log.warn.filter((line) => line.includes("signing keys unavailable")),
+      ).toHaveLength(1);
+    });
+
+    it("refuses a signed-out token during an outage once its claims are stale", async () => {
+      const queryClient = createAuthQueryClient();
+      const token = await accessToken();
+      let signedOut = false;
+      const respond = (): Userinfo => (signedOut ? { status: 401 } : ok());
+      const { verifier } = verifierFor("enforce", respond, { queryClient });
+      await verifier.verify(token);
+
+      // Sign out, and let the cached claims go stale (past the 30 second
+      // staleTime, inside the outage grace)
+      signedOut = true;
+      const key = ["UserInfo", { accessToken: token }];
+      queryClient.setQueryData(key, queryClient.getQueryData(key), {
+        updatedAt: Date.now() - 60_000,
+      });
+
+      const { verifier: duringOutage, userinfo } = verifierFor(
+        "enforce",
+        respond,
+        { queryClient, jwks: failingJwks },
+      );
+      await expectCode(
+        duringOutage.verify(token),
+        ACCESS_TOKEN_ERROR.userinfoRejected,
+      );
+      expect(userinfo.calls).toHaveLength(1);
+      expect(queryClient.getQueryData(key)).toBeUndefined();
+    });
+
+    it("refuses a token that is not yet valid during an outage", async () => {
+      const queryClient = createAuthQueryClient();
+      const notYet = await accessToken({
+        nbf: Math.floor(Date.now() / 1000) + 600,
+      });
+      queryClient.setQueryData(["UserInfo", { accessToken: notYet }], {
+        sub: "user-1",
+      });
+
+      const { verifier } = verifierFor("enforce", undefined, {
+        queryClient,
+        jwks: failingJwks,
+      });
+      await expectCode(
+        verifier.verify(notYet),
+        ACCESS_TOKEN_ERROR.invalidToken,
+      );
     });
 
     it("refuses an expired token during an outage even with cached claims", async () => {
