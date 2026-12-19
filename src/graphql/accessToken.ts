@@ -257,7 +257,7 @@ const createAccessTokenVerifier = (
       );
     }
 
-    if (!payload.sub) {
+    if (typeof payload.sub !== "string" || payload.sub.length === 0) {
       throw new PolicyRefusal(
         "Missing required 'sub' claim",
         ACCESS_TOKEN_ERROR.invalidToken,
