@@ -1,3 +1,4 @@
+var __require = typeof require !== "undefined" ? require : (await import("node:module")).createRequire(import.meta.url);
 // src/server/headers.ts
 var SECURITY_HEADERS = {
   "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
@@ -8,22 +9,8 @@ var SECURITY_HEADERS = {
 };
 var headers_default = SECURITY_HEADERS;
 // src/server/identity.ts
-var decodeJwtPayload = (token) => {
-  const segment = token.split(".")[1];
-  if (!segment)
-    return null;
-  try {
-    const json = Buffer.from(segment, "base64url").toString("utf8");
-    const payload = JSON.parse(json);
-    return payload && typeof payload === "object" ? payload : null;
-  } catch {
-    return null;
-  }
-};
-var firstCsv = (value) => {
-  const first = value?.split(",")[0]?.trim();
-  return first ? first : undefined;
-};
+var { isIP } = __require("node:net");
+var DEFAULT_TRUSTED_PROXY_HOPS = 1;
 var csvEntries = (value) => (value ?? "").split(",").map((entry) => entry.trim()).filter((entry) => entry.length > 0);
 var rightmostUntrusted = (value, hops) => {
   const entries = csvEntries(value);
@@ -36,44 +23,61 @@ var clientIp = ({
   headers,
   socketIp,
   trustProxy = true,
-  trustedProxyHops
+  trustedProxyHops = DEFAULT_TRUSTED_PROXY_HOPS
 }) => {
-  if (trustProxy && trustedProxyHops !== undefined) {
-    const hops = normalizeHops(trustedProxyHops);
-    if (hops > 0) {
-      const forwarded = rightmostUntrusted(headers.get("x-forwarded-for"), hops);
-      if (forwarded)
-        return forwarded;
-    }
-  } else if (trustProxy) {
-    const forwarded = firstCsv(headers.get("x-forwarded-for"));
+  const hops = trustProxy ? normalizeHops(trustedProxyHops) : 0;
+  if (hops > 0) {
+    const forwarded = rightmostUntrusted(headers.get("x-forwarded-for"), hops);
     if (forwarded)
       return forwarded;
-    const realIp = headers.get("x-real-ip")?.trim();
-    if (realIp)
-      return realIp;
   }
   const socket = socketIp?.trim();
   if (socket)
     return socket;
   return "unknown";
 };
-var clientIpKey = (source) => `ip:${clientIp(source)}`;
-var identityKey = (source) => {
-  const auth = source.headers.get("authorization");
-  if (auth?.startsWith("Bearer ")) {
-    const token = auth.slice(7).trim();
-    if (token) {
-      const sub = decodeJwtPayload(token)?.sub;
-      if (typeof sub === "string" && sub.length > 0)
-        return `user:${sub}`;
-    }
+var ipv6Groups = (ip) => {
+  if (isIP(ip) !== 6)
+    return null;
+  let text = ip;
+  const tail = text.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (tail) {
+    const [a = 0, b = 0, c = 0, d = 0] = tail.slice(1).map(Number);
+    text = `${text.slice(0, tail.index)}${(a << 8 | b).toString(16)}:${(c << 8 | d).toString(16)}`;
   }
+  const [head = "", rest] = text.split("::");
+  const front = head ? head.split(":") : [];
+  const back = rest ? rest.split(":") : [];
+  const zeros = rest === undefined ? [] : Array(8 - front.length - back.length).fill("0");
+  return [...front, ...zeros, ...back].map((group) => Number.parseInt(group, 16));
+};
+var rateLimitAddress = (ip) => {
+  const address = ip.replace(/%.*$/, "");
+  const groups = ipv6Groups(address);
+  if (!groups)
+    return ip;
+  const mapped = groups.slice(0, 6).join(",") === "0,0,0,0,0,65535";
+  if (mapped) {
+    const [high = 0, low = 0] = groups.slice(6);
+    return [high >> 8, high & 255, low >> 8, low & 255].join(".");
+  }
+  return `${groups.slice(0, 4).map((group) => group.toString(16)).join(":")}::/64`;
+};
+var clientIpKey = (source) => `ip:${rateLimitAddress(clientIp(source))}`;
+var identityKey = ({
+  verifiedSubject,
+  ...source
+}) => {
+  const subject = verifiedSubject?.trim();
+  if (subject)
+    return `user:${subject}`;
   return clientIpKey(source);
 };
 export {
+  DEFAULT_TRUSTED_PROXY_HOPS,
   headers_default as SECURITY_HEADERS,
   clientIp,
   clientIpKey,
-  identityKey
+  identityKey,
+  rateLimitAddress
 };
