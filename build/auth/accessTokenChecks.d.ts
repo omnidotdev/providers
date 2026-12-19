@@ -5,8 +5,18 @@ import type { JWTPayload } from "jose";
  */
 /** Compare URLs and identifiers without a trailing slash */
 declare const normalizeIdentifier: (value: string) => string;
-/** Accepted audiences, normalized, with empty values dropped */
+/**
+ * Accepted audiences, normalized, with empty values dropped. A string is a
+ * comma-separated list (e.g. an `AUTH_AUDIENCE` env value), as is each entry
+ * of an array
+ */
 declare const toAudienceList: (audience: string | readonly string[]) => string[];
+/**
+ * The JWS algorithms a JWT access token may be signed with
+ * @param algorithms - Configured algorithms (defaults to Gatekeeper's `EdDSA`)
+ * @throws {Error} When the list names no algorithm
+ */
+declare const toAlgorithmList: (algorithms?: readonly string[]) => string[];
 /** Whether a verified payload's `aud` names one of the accepted audiences */
 declare const hasAcceptedAudience: (payload: JWTPayload, audiences: readonly string[]) => boolean;
 /**
@@ -28,4 +38,6 @@ declare const hasScopeClaim: (payload: JWTPayload) => boolean;
  * (`ECONNREFUSED`, `ENOTFOUND`, ...)
  */
 declare const isTokenFault: (err: unknown) => boolean;
-export { hasAcceptedAudience, hasScopeClaim, isAccessTokenType, isTokenFault, normalizeIdentifier, toAudienceList, };
+/** Whether a `jwtVerify` error means no key in the set matches the token's */
+declare const isUnknownSigningKey: (err: unknown) => boolean;
+export { hasAcceptedAudience, hasScopeClaim, isAccessTokenType, isTokenFault, isUnknownSigningKey, normalizeIdentifier, toAlgorithmList, toAudienceList, };

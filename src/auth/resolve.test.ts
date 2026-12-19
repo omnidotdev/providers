@@ -23,15 +23,15 @@ let privateKey: CryptoKey;
 let jwks: JWTVerifyGetKey;
 
 beforeAll(async () => {
-  const pair = await generateKeyPair("RS256");
+  const pair = await generateKeyPair("EdDSA");
   privateKey = pair.privateKey;
-  const jwk = { ...(await exportJWK(pair.publicKey)), kid: "k1", alg: "RS256" };
+  const jwk = { ...(await exportJWK(pair.publicKey)), kid: "k1", alg: "EdDSA" };
   jwks = createLocalJWKSet({ keys: [jwk] });
 });
 
 const sign = async (payload: JWTPayload, typ?: string): Promise<string> =>
   new SignJWT(payload)
-    .setProtectedHeader({ alg: "RS256", kid: "k1", ...(typ ? { typ } : {}) })
+    .setProtectedHeader({ alg: "EdDSA", kid: "k1", ...(typ ? { typ } : {}) })
     .setIssuedAt()
     .setExpirationTime("10m")
     .sign(privateKey);
@@ -129,6 +129,48 @@ describe("resolveAccessToken", () => {
         }),
       );
 
+      expect(claims.sub).toBe("user-1");
+    });
+
+    it("splits a comma-separated audience string", async () => {
+      const idp = fakeIdp();
+      const claims = await resolveAccessToken(
+        await accessToken(),
+        config(idp.doFetch, { audience: ` ${OTHER_RESOURCE}, ${RESOURCE} ` }),
+      );
+
+      expect(claims.sub).toBe("user-1");
+    });
+
+    it("refuses a token signed with an algorithm other than EdDSA by default", async () => {
+      const rsa = await generateKeyPair("RS256");
+      const rsaJwks = createLocalJWKSet({
+        keys: [
+          { ...(await exportJWK(rsa.publicKey)), kid: "r1", alg: "RS256" },
+        ],
+      });
+      const token = await new SignJWT({
+        iss: ISSUER,
+        sub: "user-1",
+        aud: RESOURCE,
+        scope: "openid",
+      })
+        .setProtectedHeader({ alg: "RS256", kid: "r1" })
+        .setIssuedAt()
+        .setExpirationTime("10m")
+        .sign(rsa.privateKey);
+      const idp = fakeIdp();
+
+      await expectRefused(
+        resolveAccessToken(token, config(idp.doFetch, { jwks: rsaJwks })),
+        ACCESS_TOKEN_REFUSAL.invalidToken,
+      );
+      expect(idp.calls).toHaveLength(0);
+
+      const claims = await resolveAccessToken(
+        token,
+        config(idp.doFetch, { jwks: rsaJwks, algorithms: ["RS256"] }),
+      );
       expect(claims.sub).toBe("user-1");
     });
 
@@ -288,14 +330,14 @@ describe("resolveAccessToken", () => {
     });
 
     it("reads an expired, badly signed or malformed JWT as refused", async () => {
-      const other = await generateKeyPair("RS256");
+      const other = await generateKeyPair("EdDSA");
       const expired = await new SignJWT({
         iss: ISSUER,
         sub: "user-1",
         aud: RESOURCE,
         scope: "openid",
       })
-        .setProtectedHeader({ alg: "RS256", kid: "k1" })
+        .setProtectedHeader({ alg: "EdDSA", kid: "k1" })
         .setIssuedAt(Math.floor(Date.now() / 1000) - 7200)
         .setExpirationTime(Math.floor(Date.now() / 1000) - 3600)
         .sign(privateKey);
@@ -305,7 +347,7 @@ describe("resolveAccessToken", () => {
         aud: RESOURCE,
         scope: "openid",
       })
-        .setProtectedHeader({ alg: "RS256", kid: "k1" })
+        .setProtectedHeader({ alg: "EdDSA", kid: "k1" })
         .setExpirationTime("10m")
         .sign(other.privateKey);
       const noSub = await accessToken({ sub: undefined });
