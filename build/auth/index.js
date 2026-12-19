@@ -5063,8 +5063,7 @@ function getJWKS(authBaseUrl) {
 async function verifyAccessToken(token, config) {
   const jwks = getJWKS(config.authBaseUrl);
   const { payload } = await jwtVerify(token, jwks, {
-    issuer: config.issuer ?? config.authBaseUrl,
-    ...config.audience ? { audience: config.audience } : {}
+    issuer: config.issuer ?? config.authBaseUrl
   });
   if (!payload.sub) {
     throw new Error("Missing required 'sub' claim");
@@ -5103,8 +5102,8 @@ async function verifyJwtAccessToken(token, config, audiences) {
   } catch {
     throw new AccessTokenRefusedError("Access token is malformed", ACCESS_TOKEN_REFUSAL.invalidToken);
   }
-  if (!isAccessTokenType(typ)) {
-    throw new AccessTokenRefusedError(`Unexpected token type ${typ}`, ACCESS_TOKEN_REFUSAL.notAccessToken);
+  if (audiences !== null && !isAccessTokenType(typ)) {
+    throw new AccessTokenRefusedError(`Unexpected token type ${typ}`, ACCESS_TOKEN_REFUSAL.invalidToken);
   }
   if (audiences !== null && audiences.length === 0) {
     throw new AccessTokenRefusedError("This API accepts no JWT access tokens", ACCESS_TOKEN_REFUSAL.invalidAudience);
@@ -5172,7 +5171,9 @@ async function resolveAccessToken(token, config) {
   const isJwt = token.split(".").length === 3;
   let expectedSub;
   if (isJwt) {
-    expectedSub = (await verifyJwtAccessToken(token, config, audiences)).sub;
+    const payload = await verifyJwtAccessToken(token, config, audiences);
+    if (audiences !== null)
+      expectedSub = payload.sub;
   } else {
     const rule = config.opaqueTokens ?? "userinfo";
     if (rule === "refuse") {

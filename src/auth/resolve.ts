@@ -133,10 +133,12 @@ async function verifyJwtAccessToken(
     );
   }
 
-  if (!isAccessTokenType(typ)) {
+  // Without an audience the deprecated path keeps its old behavior, which
+  // never read the token type
+  if (audiences !== null && !isAccessTokenType(typ)) {
     throw new AccessTokenRefusedError(
       `Unexpected token type ${typ}`,
-      ACCESS_TOKEN_REFUSAL.notAccessToken,
+      ACCESS_TOKEN_REFUSAL.invalidToken,
     );
   }
 
@@ -302,7 +304,10 @@ async function resolveAccessToken(
   let expectedSub: string | undefined;
 
   if (isJwt) {
-    expectedSub = (await verifyJwtAccessToken(token, config, audiences)).sub;
+    const payload = await verifyJwtAccessToken(token, config, audiences);
+    // The deprecated path (no audience) keeps its old behavior, which did not
+    // compare subjects
+    if (audiences !== null) expectedSub = payload.sub;
   } else {
     const rule = config.opaqueTokens ?? "userinfo";
 

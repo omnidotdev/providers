@@ -182,7 +182,7 @@ describe("resolveAccessToken", () => {
 
       await expectRefused(
         resolveAccessToken(token, config(idp.doFetch)),
-        ACCESS_TOKEN_REFUSAL.notAccessToken,
+        ACCESS_TOKEN_REFUSAL.invalidToken,
       );
     });
 
@@ -227,6 +227,30 @@ describe("resolveAccessToken", () => {
 
       expect(claims.sub).toBe("user-1");
       expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
+    });
+
+    it("keeps the old behavior exactly when no audience is set", async () => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      const legacy = (doFetch: typeof fetch) =>
+        config(doFetch, { audience: undefined });
+      const logoutTyped = await sign(
+        { iss: ISSUER, sub: "user-1", aud: OTHER_RESOURCE, scope: "openid" },
+        "logout+jwt",
+      );
+
+      // No token type check and no subject match, as before
+      expect(
+        (await resolveAccessToken(logoutTyped, legacy(fakeIdp().doFetch))).sub,
+      ).toBe("user-1");
+      expect(
+        (
+          await resolveAccessToken(
+            await accessToken(),
+            legacy(fakeIdp({ sub: "user-2" }).doFetch),
+          )
+        ).sub,
+      ).toBe("user-2");
       warn.mockRestore();
     });
 

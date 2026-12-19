@@ -41,7 +41,11 @@ const hasScopeClaim = (payload: JWTPayload): boolean =>
   typeof payload.scope === "string";
 
 /**
- * jose error codes that mean the key set could not be read (an identity
+ * jose error codes that mean the key set could not be read. A token whose key
+ * is missing from the set (ERR_JWKS_NO_MATCHING_KEY) is deliberately a refusal:
+ * a key rotated inside jose's 30 second refetch cooldown then reads as a 401
+ * for that window rather than as an outage, which would let an unknown-key
+ * token keep a cached session alive (an identity
  * provider outage), not that the token is bad
  */
 const KEY_SET_UNAVAILABLE_CODES = new Set([

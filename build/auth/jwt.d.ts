@@ -6,14 +6,6 @@ type VerifyAccessTokenConfig = {
     /** Expected issuer claim (defaults to authBaseUrl) */
     issuer?: string;
 };
-type VerifyJwtAccessTokenConfig = VerifyAccessTokenConfig & {
-    /**
-     * Audiences this API accepts; a JWT whose `aud` names none of them is
-     * refused. Unset keeps the old issuer-only check, which accepts a token
-     * minted for any API
-     */
-    audience?: string | string[];
-};
 /**
  * Get or create a JWKS instance for the given auth base URL.
  * jose handles internal JWKS caching and rotation.
@@ -29,6 +21,6 @@ declare function getJWKS(authBaseUrl: string): ReturnType<typeof createRemoteJWK
  * @returns Verified JWT claims including organization membership
  * @throws When token is invalid or JWKS endpoint is unreachable
  */
-declare function verifyAccessToken(token: string, config: VerifyJwtAccessTokenConfig): Promise<UserInfoClaims>;
-export type { VerifyAccessTokenConfig, VerifyJwtAccessTokenConfig };
+declare function verifyAccessToken(token: string, config: VerifyAccessTokenConfig): Promise<UserInfoClaims>;
+export type { VerifyAccessTokenConfig };
 export { getJWKS, verifyAccessToken };

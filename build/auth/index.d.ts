@@ -26,7 +26,7 @@ export type { GatekeeperForwarder } from "./gatekeeperForwarding";
 export type { GatekeeperInvitation, GatekeeperMember, GatekeeperMemberRole, GatekeeperOrganization, InvitationValidationResult, InviteTimeInfo, ValidateInvitationParams, } from "./gatekeeperOrg";
 export type { BetterAuthApi, GetAuthConfig, GetAuthOptions, GetAuthSession, ResolveRowIdFn, ResolveRowIdParams, SetCookieFn, } from "./getAuth";
 export type { IdpLogoutConfig } from "./idpLogout";
-export type { VerifyAccessTokenConfig, VerifyJwtAccessTokenConfig, } from "./jwt";
+export type { VerifyAccessTokenConfig } from "./jwt";
 export type { OmniOAuthConfig } from "./oauth";
 export type { OidcClient, OidcClientConfig, OidcDiscovery, } from "./oidc";
 export type { HydrateOptions, OrganizationHydrator, OrganizationHydratorConfig, } from "./organizations";

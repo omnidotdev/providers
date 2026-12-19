@@ -84,10 +84,7 @@ export type {
   SetCookieFn,
 } from "./getAuth";
 export type { IdpLogoutConfig } from "./idpLogout";
-export type {
-  VerifyAccessTokenConfig,
-  VerifyJwtAccessTokenConfig,
-} from "./jwt";
+export type { VerifyAccessTokenConfig } from "./jwt";
 export type { OmniOAuthConfig } from "./oauth";
 export type {
   OidcClient,
