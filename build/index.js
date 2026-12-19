@@ -2952,31 +2952,6 @@ var init_webapi = __esm(() => {
   init_decode_protected_header();
 });
 
-// src/auth/jwt.ts
-function getJWKS(authBaseUrl) {
-  let jwks = jwksCache2.get(authBaseUrl);
-  if (!jwks) {
-    jwks = createRemoteJWKSet(new URL(`${authBaseUrl}/.well-known/jwks.json`));
-    jwksCache2.set(authBaseUrl, jwks);
-  }
-  return jwks;
-}
-async function verifyAccessToken(token, config) {
-  const jwks = getJWKS(config.authBaseUrl);
-  const { payload } = await jwtVerify(token, jwks, {
-    issuer: config.issuer ?? config.authBaseUrl
-  });
-  if (!payload.sub) {
-    throw new Error("Missing required 'sub' claim");
-  }
-  return payload;
-}
-var jwksCache2;
-var init_jwt = __esm(() => {
-  init_webapi();
-  jwksCache2 = new Map;
-});
-
 // node_modules/ajv/dist/compile/codegen/code.js
 var require_code = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -81044,6 +81019,24 @@ var createAccessTokenVerifier = (config) => {
   };
   return { verify, getCachedClaims, queryClient };
 };
+// src/auth/accessTokenRefused.ts
+var ACCESS_TOKEN_REFUSAL = {
+  invalidAudience: "INVALID_TOKEN_AUDIENCE",
+  notAccessToken: "NOT_AN_ACCESS_TOKEN",
+  opaqueRefused: "OPAQUE_TOKEN_REFUSED",
+  inactive: "TOKEN_INACTIVE",
+  subjectMismatch: "SUBJECT_MISMATCH"
+};
+
+class AccessTokenRefusedError extends Error {
+  code;
+  status = 401;
+  constructor(message, code) {
+    super(message);
+    this.name = "AccessTokenRefusedError";
+    this.code = code;
+  }
+}
 // src/auth/cache.ts
 init_webapi();
 var COOKIE_TTL_SECONDS = 60 * 60 * 24 * 7;
@@ -81359,6 +81352,32 @@ var hostSetCookieForwarder = (server) => {
   return null;
 };
 
+// src/auth/resolve.ts
+init_webapi();
+
+// src/auth/jwt.ts
+init_webapi();
+var jwksCache2 = new Map;
+function getJWKS(authBaseUrl) {
+  let jwks = jwksCache2.get(authBaseUrl);
+  if (!jwks) {
+    jwks = createRemoteJWKSet(new URL(`${authBaseUrl}/.well-known/jwks.json`));
+    jwksCache2.set(authBaseUrl, jwks);
+  }
+  return jwks;
+}
+async function verifyAccessToken(token, config) {
+  const jwks = getJWKS(config.authBaseUrl);
+  const { payload } = await jwtVerify(token, jwks, {
+    issuer: config.issuer ?? config.authBaseUrl,
+    ...config.audience ? { audience: config.audience } : {}
+  });
+  if (!payload.sub) {
+    throw new Error("Missing required 'sub' claim");
+  }
+  return payload;
+}
+
 // src/auth/userInfoError.ts
 class UserInfoError extends Error {
   status;
@@ -81371,8 +81390,11 @@ class UserInfoError extends Error {
 var isAccessTokenRejected = (err) => typeof err === "object" && err !== null && err.status === 401;
 
 // src/auth/resolve.ts
-async function fetchUserInfo(token, userinfoUrl) {
-  const response = await fetch(userinfoUrl, {
+var normalize2 = (value) => value.replace(/\/+$/, "");
+var toAudiences = (audience) => (typeof audience === "string" ? [audience] : [...audience ?? []]).map(normalize2).filter((value) => value.length > 0);
+var warnedMissingAudience = false;
+async function fetchUserInfo(token, userinfoUrl, doFetch = fetch) {
+  const response = await doFetch(userinfoUrl, {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(1e4)
   });
@@ -81381,13 +81403,75 @@ async function fetchUserInfo(token, userinfoUrl) {
   }
   return response.json();
 }
-async function resolveAccessToken(token, config) {
-  const isJwt = token.split(".").length === 3;
-  if (isJwt) {
-    await Promise.resolve().then(() => init_jwt());
-    await verifyAccessToken(token, config);
+async function verifyJwtAccessToken(token, config, audiences) {
+  const { typ } = decodeProtectedHeader(token);
+  if (typ !== undefined && !/^(at\+)?jwt$/i.test(typ)) {
+    throw new AccessTokenRefusedError(`Unexpected token type ${typ}`, ACCESS_TOKEN_REFUSAL.notAccessToken);
   }
-  return fetchUserInfo(token, config.userinfoUrl);
+  const { payload } = await jwtVerify(token, config.jwks ?? getJWKS(config.authBaseUrl), { issuer: config.issuer ?? config.authBaseUrl });
+  if (!payload.sub) {
+    throw new Error("Missing required 'sub' claim");
+  }
+  if (audiences.length === 0)
+    return payload;
+  const tokenAudiences = (Array.isArray(payload.aud) ? payload.aud : [payload.aud]).filter((value) => typeof value === "string").map(normalize2);
+  if (!tokenAudiences.some((value) => audiences.includes(value))) {
+    throw new AccessTokenRefusedError("Access token audience is not accepted by this API", ACCESS_TOKEN_REFUSAL.invalidAudience);
+  }
+  if (typeof payload.scope !== "string") {
+    throw new AccessTokenRefusedError("Token is not an access token", ACCESS_TOKEN_REFUSAL.notAccessToken);
+  }
+  return payload;
+}
+async function introspectOpaqueToken(token, rule, config) {
+  const url = rule.url ?? `${normalize2(config.authBaseUrl)}/oauth2/introspect`;
+  const doFetch = config.fetch ?? fetch;
+  for (const client of rule.clients) {
+    const response = await doFetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${btoa(`${client.clientId}:${client.clientSecret}`)}`,
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: new URLSearchParams({
+        token,
+        token_type_hint: "access_token"
+      }).toString(),
+      signal: AbortSignal.timeout(1e4)
+    });
+    if (!response.ok) {
+      throw new UserInfoError(`Introspection request failed: ${response.status}`, response.status === 401 ? 500 : response.status);
+    }
+    const result = await response.json();
+    if (result.active === true)
+      return result.sub;
+  }
+  throw new AccessTokenRefusedError("Access token was not issued to this API's client", ACCESS_TOKEN_REFUSAL.inactive);
+}
+async function resolveAccessToken(token, config) {
+  const audiences = toAudiences(config.audience);
+  if (audiences.length === 0 && !warnedMissingAudience) {
+    warnedMissingAudience = true;
+    console.warn("[auth] resolveAccessToken called without an audience: any Gatekeeper JWT is accepted, including tokens minted for other APIs. Set `audience` to this API's resource; a later release refuses every JWT when it is unset");
+  }
+  const isJwt = token.split(".").length === 3;
+  let expectedSub;
+  if (isJwt) {
+    expectedSub = (await verifyJwtAccessToken(token, config, audiences)).sub;
+  } else {
+    const rule = config.opaqueTokens ?? "userinfo";
+    if (rule === "refuse") {
+      throw new AccessTokenRefusedError("This API accepts only JWT access tokens", ACCESS_TOKEN_REFUSAL.opaqueRefused);
+    }
+    if (rule !== "userinfo") {
+      expectedSub = await introspectOpaqueToken(token, rule.introspection, config);
+    }
+  }
+  const claims = await fetchUserInfo(token, config.userinfoUrl, config.fetch);
+  if (expectedSub !== undefined && claims.sub !== expectedSub) {
+    throw new AccessTokenRefusedError("Userinfo subject does not match the token", ACCESS_TOKEN_REFUSAL.subjectMismatch);
+  }
+  return claims;
 }
 
 // src/auth/organizations.ts
@@ -81779,10 +81863,6 @@ function createGetAuth(config) {
     }
   };
 }
-
-// src/auth/index.ts
-init_jwt();
-
 // src/auth/oauth.ts
 function createOmniOAuthConfig(config) {
   return {
@@ -84787,6 +84867,8 @@ var createStorageProvider = (config) => {
 };
 export {
   ACCESS_TOKEN_ERROR,
+  ACCESS_TOKEN_REFUSAL,
+  AccessTokenRefusedError,
   AetherBillingProvider,
   AuthenticationError,
   BILLING_WRITE_FAILED_EVENT,

@@ -9,6 +9,15 @@ type VerifyAccessTokenConfig = {
   issuer?: string;
 };
 
+type VerifyJwtAccessTokenConfig = VerifyAccessTokenConfig & {
+  /**
+   * Audiences this API accepts; a JWT whose `aud` names none of them is
+   * refused. Unset keeps the old issuer-only check, which accepts a token
+   * minted for any API
+   */
+  audience?: string | string[];
+};
+
 /** Cached JWKS instances by auth base URL */
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
@@ -39,12 +48,13 @@ function getJWKS(authBaseUrl: string): ReturnType<typeof createRemoteJWKSet> {
  */
 async function verifyAccessToken(
   token: string,
-  config: VerifyAccessTokenConfig,
+  config: VerifyJwtAccessTokenConfig,
 ): Promise<UserInfoClaims> {
   const jwks = getJWKS(config.authBaseUrl);
 
   const { payload } = await jwtVerify(token, jwks, {
     issuer: config.issuer ?? config.authBaseUrl,
+    ...(config.audience ? { audience: config.audience } : {}),
   });
 
   if (!payload.sub) {
@@ -54,5 +64,5 @@ async function verifyAccessToken(
   return payload as UserInfoClaims;
 }
 
-export type { VerifyAccessTokenConfig };
-export { verifyAccessToken };
+export type { VerifyAccessTokenConfig, VerifyJwtAccessTokenConfig };
+export { getJWKS, verifyAccessToken };

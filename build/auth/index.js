@@ -1,16 +1,7 @@
-var __esm = (fn, res, err) => () => {
-  if (fn)
-    try {
-      res = fn(fn = 0);
-    } catch (e) {
-      err = [e];
-    }
-  if (err)
-    throw err[0];
-  return res;
-};
-
 // node_modules/jose/dist/webapi/lib/buffer_utils.js
+var encoder = new TextEncoder;
+var decoder = new TextDecoder;
+var MAX_INT32 = 2 ** 32;
 function concat(...buffers) {
   const size = buffers.reduce((acc, { length }) => acc + length, 0);
   const buf = new Uint8Array(size);
@@ -51,12 +42,6 @@ function encode(string) {
   }
   return bytes;
 }
-var encoder, decoder, MAX_INT32;
-var init_buffer_utils = __esm(() => {
-  encoder = new TextEncoder;
-  decoder = new TextDecoder;
-  MAX_INT32 = 2 ** 32;
-});
 
 // node_modules/jose/dist/webapi/lib/base64.js
 function encodeBase64(input) {
@@ -110,109 +95,115 @@ function encode2(input) {
   }
   return encodeBase64(unencoded).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
-var init_base64url = __esm(() => {
-  init_buffer_utils();
-});
 
 // node_modules/jose/dist/webapi/util/errors.js
-var JOSEError, JWTClaimValidationFailed, JWTExpired, JOSEAlgNotAllowed, JOSENotSupported, JWEDecryptionFailed, JWEInvalid, JWSInvalid, JWTInvalid, JWKSInvalid, JWKSNoMatchingKey, JWKSMultipleMatchingKeys, JWKSTimeout, JWSSignatureVerificationFailed;
-var init_errors = __esm(() => {
-  JOSEError = class JOSEError extends Error {
-    static code = "ERR_JOSE_GENERIC";
-    code = "ERR_JOSE_GENERIC";
-    constructor(message, options) {
-      super(message, options);
-      this.name = this.constructor.name;
-      Error.captureStackTrace?.(this, this.constructor);
-    }
-  };
-  JWTClaimValidationFailed = class JWTClaimValidationFailed extends JOSEError {
-    static code = "ERR_JWT_CLAIM_VALIDATION_FAILED";
-    code = "ERR_JWT_CLAIM_VALIDATION_FAILED";
-    claim;
-    reason;
-    payload;
-    constructor(message, payload, claim = "unspecified", reason = "unspecified") {
-      super(message, { cause: { claim, reason, payload } });
-      this.claim = claim;
-      this.reason = reason;
-      this.payload = payload;
-    }
-  };
-  JWTExpired = class JWTExpired extends JOSEError {
-    static code = "ERR_JWT_EXPIRED";
-    code = "ERR_JWT_EXPIRED";
-    claim;
-    reason;
-    payload;
-    constructor(message, payload, claim = "unspecified", reason = "unspecified") {
-      super(message, { cause: { claim, reason, payload } });
-      this.claim = claim;
-      this.reason = reason;
-      this.payload = payload;
-    }
-  };
-  JOSEAlgNotAllowed = class JOSEAlgNotAllowed extends JOSEError {
-    static code = "ERR_JOSE_ALG_NOT_ALLOWED";
-    code = "ERR_JOSE_ALG_NOT_ALLOWED";
-  };
-  JOSENotSupported = class JOSENotSupported extends JOSEError {
-    static code = "ERR_JOSE_NOT_SUPPORTED";
-    code = "ERR_JOSE_NOT_SUPPORTED";
-  };
-  JWEDecryptionFailed = class JWEDecryptionFailed extends JOSEError {
-    static code = "ERR_JWE_DECRYPTION_FAILED";
-    code = "ERR_JWE_DECRYPTION_FAILED";
-    constructor(message = "decryption operation failed", options) {
-      super(message, options);
-    }
-  };
-  JWEInvalid = class JWEInvalid extends JOSEError {
-    static code = "ERR_JWE_INVALID";
-    code = "ERR_JWE_INVALID";
-  };
-  JWSInvalid = class JWSInvalid extends JOSEError {
-    static code = "ERR_JWS_INVALID";
-    code = "ERR_JWS_INVALID";
-  };
-  JWTInvalid = class JWTInvalid extends JOSEError {
-    static code = "ERR_JWT_INVALID";
-    code = "ERR_JWT_INVALID";
-  };
-  JWKSInvalid = class JWKSInvalid extends JOSEError {
-    static code = "ERR_JWKS_INVALID";
-    code = "ERR_JWKS_INVALID";
-  };
-  JWKSNoMatchingKey = class JWKSNoMatchingKey extends JOSEError {
-    static code = "ERR_JWKS_NO_MATCHING_KEY";
-    code = "ERR_JWKS_NO_MATCHING_KEY";
-    constructor(message = "no applicable key found in the JSON Web Key Set", options) {
-      super(message, options);
-    }
-  };
-  JWKSMultipleMatchingKeys = class JWKSMultipleMatchingKeys extends JOSEError {
-    [Symbol.asyncIterator];
-    static code = "ERR_JWKS_MULTIPLE_MATCHING_KEYS";
-    code = "ERR_JWKS_MULTIPLE_MATCHING_KEYS";
-    constructor(message = "multiple matching keys found in the JSON Web Key Set", options) {
-      super(message, options);
-    }
-  };
-  JWKSTimeout = class JWKSTimeout extends JOSEError {
-    static code = "ERR_JWKS_TIMEOUT";
-    code = "ERR_JWKS_TIMEOUT";
-    constructor(message = "request timed out", options) {
-      super(message, options);
-    }
-  };
-  JWSSignatureVerificationFailed = class JWSSignatureVerificationFailed extends JOSEError {
-    static code = "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
-    code = "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
-    constructor(message = "signature verification failed", options) {
-      super(message, options);
-    }
-  };
-});
+class JOSEError extends Error {
+  static code = "ERR_JOSE_GENERIC";
+  code = "ERR_JOSE_GENERIC";
+  constructor(message, options) {
+    super(message, options);
+    this.name = this.constructor.name;
+    Error.captureStackTrace?.(this, this.constructor);
+  }
+}
+
+class JWTClaimValidationFailed extends JOSEError {
+  static code = "ERR_JWT_CLAIM_VALIDATION_FAILED";
+  code = "ERR_JWT_CLAIM_VALIDATION_FAILED";
+  claim;
+  reason;
+  payload;
+  constructor(message, payload, claim = "unspecified", reason = "unspecified") {
+    super(message, { cause: { claim, reason, payload } });
+    this.claim = claim;
+    this.reason = reason;
+    this.payload = payload;
+  }
+}
+
+class JWTExpired extends JOSEError {
+  static code = "ERR_JWT_EXPIRED";
+  code = "ERR_JWT_EXPIRED";
+  claim;
+  reason;
+  payload;
+  constructor(message, payload, claim = "unspecified", reason = "unspecified") {
+    super(message, { cause: { claim, reason, payload } });
+    this.claim = claim;
+    this.reason = reason;
+    this.payload = payload;
+  }
+}
+
+class JOSEAlgNotAllowed extends JOSEError {
+  static code = "ERR_JOSE_ALG_NOT_ALLOWED";
+  code = "ERR_JOSE_ALG_NOT_ALLOWED";
+}
+
+class JOSENotSupported extends JOSEError {
+  static code = "ERR_JOSE_NOT_SUPPORTED";
+  code = "ERR_JOSE_NOT_SUPPORTED";
+}
+
+class JWEDecryptionFailed extends JOSEError {
+  static code = "ERR_JWE_DECRYPTION_FAILED";
+  code = "ERR_JWE_DECRYPTION_FAILED";
+  constructor(message = "decryption operation failed", options) {
+    super(message, options);
+  }
+}
+
+class JWEInvalid extends JOSEError {
+  static code = "ERR_JWE_INVALID";
+  code = "ERR_JWE_INVALID";
+}
+
+class JWSInvalid extends JOSEError {
+  static code = "ERR_JWS_INVALID";
+  code = "ERR_JWS_INVALID";
+}
+
+class JWTInvalid extends JOSEError {
+  static code = "ERR_JWT_INVALID";
+  code = "ERR_JWT_INVALID";
+}
+class JWKSInvalid extends JOSEError {
+  static code = "ERR_JWKS_INVALID";
+  code = "ERR_JWKS_INVALID";
+}
+
+class JWKSNoMatchingKey extends JOSEError {
+  static code = "ERR_JWKS_NO_MATCHING_KEY";
+  code = "ERR_JWKS_NO_MATCHING_KEY";
+  constructor(message = "no applicable key found in the JSON Web Key Set", options) {
+    super(message, options);
+  }
+}
+
+class JWKSMultipleMatchingKeys extends JOSEError {
+  [Symbol.asyncIterator];
+  static code = "ERR_JWKS_MULTIPLE_MATCHING_KEYS";
+  code = "ERR_JWKS_MULTIPLE_MATCHING_KEYS";
+  constructor(message = "multiple matching keys found in the JSON Web Key Set", options) {
+    super(message, options);
+  }
+}
+
+class JWKSTimeout extends JOSEError {
+  static code = "ERR_JWKS_TIMEOUT";
+  code = "ERR_JWKS_TIMEOUT";
+  constructor(message = "request timed out", options) {
+    super(message, options);
+  }
+}
+
+class JWSSignatureVerificationFailed extends JOSEError {
+  static code = "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
+  code = "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
+  constructor(message = "signature verification failed", options) {
+    super(message, options);
+  }
+}
 
 // node_modules/jose/dist/webapi/lib/iv.js
 function bitLength(alg) {
@@ -233,9 +224,6 @@ function bitLength(alg) {
   }
 }
 var generateIv = (alg) => crypto.getRandomValues(new Uint8Array(bitLength(alg) >> 3));
-var init_iv = __esm(() => {
-  init_errors();
-});
 
 // node_modules/jose/dist/webapi/lib/check_iv_length.js
 function checkIvLength(enc, iv) {
@@ -243,10 +231,6 @@ function checkIvLength(enc, iv) {
     throw new JWEInvalid("Invalid Initialization Vector length");
   }
 }
-var init_check_iv_length = __esm(() => {
-  init_errors();
-  init_iv();
-});
 
 // node_modules/jose/dist/webapi/lib/check_cek_length.js
 function checkCekLength(cek, expected) {
@@ -255,11 +239,10 @@ function checkCekLength(cek, expected) {
     throw new JWEInvalid(`Invalid Content Encryption Key length. Expected ${expected} bits, got ${actual} bits`);
   }
 }
-var init_check_cek_length = __esm(() => {
-  init_errors();
-});
 
 // node_modules/jose/dist/webapi/lib/crypto_key.js
+var unusable = (name, prop = "algorithm.name") => new TypeError(`CryptoKey does not support this operation, its ${prop} must be ${name}`);
+var isAlgorithm = (algorithm, name) => algorithm.name === name;
 function getHashLength(hash) {
   return parseInt(hash.name.slice(4), 10);
 }
@@ -401,7 +384,6 @@ function checkEncCryptoKey(key, alg, usage) {
   }
   checkUsage(key, usage);
 }
-var unusable = (name, prop = "algorithm.name") => new TypeError(`CryptoKey does not support this operation, its ${prop} must be ${name}`), isAlgorithm = (algorithm, name) => algorithm.name === name;
 
 // node_modules/jose/dist/webapi/lib/invalid_key_input.js
 function message(msg, actual, ...types) {
@@ -425,7 +407,8 @@ function message(msg, actual, ...types) {
   }
   return msg;
 }
-var invalidKeyInput = (actual, ...types) => message("Key must be ", actual, ...types), withAlg = (alg, actual, ...types) => message(`Key for the ${alg} algorithm must be `, actual, ...types);
+var invalidKeyInput = (actual, ...types) => message("Key must be ", actual, ...types);
+var withAlg = (alg, actual, ...types) => message(`Key for the ${alg} algorithm must be `, actual, ...types);
 
 // node_modules/jose/dist/webapi/lib/is_key_like.js
 function assertCryptoKey(key) {
@@ -441,7 +424,9 @@ var isCryptoKey = (key) => {
   } catch {
     return false;
   }
-}, isKeyObject = (key) => key?.[Symbol.toStringTag] === "KeyObject", isKeyLike = (key) => isCryptoKey(key) || isKeyObject(key);
+};
+var isKeyObject = (key) => key?.[Symbol.toStringTag] === "KeyObject";
+var isKeyLike = (key) => isCryptoKey(key) || isKeyObject(key);
 
 // node_modules/jose/dist/webapi/lib/decrypt.js
 async function timingSafeEqual(a, b) {
@@ -537,12 +522,6 @@ async function decrypt(enc, cek, ciphertext, iv, tag, aad) {
       throw new JOSENotSupported("Unsupported JWE Content Encryption Algorithm");
   }
 }
-var init_decrypt = __esm(() => {
-  init_buffer_utils();
-  init_check_iv_length();
-  init_check_cek_length();
-  init_errors();
-});
 
 // node_modules/jose/dist/webapi/lib/is_disjoint.js
 function isDisjoint(...headers) {
@@ -568,6 +547,7 @@ function isDisjoint(...headers) {
 }
 
 // node_modules/jose/dist/webapi/lib/is_object.js
+var isObjectLike = (value) => typeof value === "object" && value !== null;
 function isObject(input) {
   if (!isObjectLike(input) || Object.prototype.toString.call(input) !== "[object Object]") {
     return false;
@@ -581,7 +561,6 @@ function isObject(input) {
   }
   return Object.getPrototypeOf(input) === proto;
 }
-var isObjectLike = (value) => typeof value === "object" && value !== null;
 
 // node_modules/jose/dist/webapi/lib/aeskw.js
 function checkKeySize(key, alg) {
@@ -608,7 +587,6 @@ async function unwrap(alg, key, encryptedKey) {
   const cryptoKeyCek = await crypto.subtle.unwrapKey("raw", encryptedKey, cryptoKey, "AES-KW", { hash: "SHA-256", name: "HMAC" }, true, ["sign"]);
   return new Uint8Array(await crypto.subtle.exportKey("raw", cryptoKeyCek));
 }
-var init_aeskw = () => {};
 
 // node_modules/jose/dist/webapi/lib/digest.js
 async function digest(algorithm, data) {
@@ -666,9 +644,6 @@ function allowed(key) {
       return key.algorithm.name === "X25519";
   }
 }
-var init_ecdhes = __esm(() => {
-  init_buffer_utils();
-});
 
 // node_modules/jose/dist/webapi/lib/pbes2kw.js
 function getCryptoKey2(key, alg) {
@@ -680,6 +655,7 @@ function getCryptoKey2(key, alg) {
   checkEncCryptoKey(key, alg, "deriveBits");
   return key;
 }
+var concatSalt = (alg, p2sInput) => concat(encode(alg), Uint8Array.of(0), p2sInput);
 async function deriveKey2(p2s, alg, p2c, key) {
   if (!(p2s instanceof Uint8Array) || p2s.length < 8) {
     throw new JWEInvalid("PBES2 Salt Input must be 8 or more octets");
@@ -704,13 +680,6 @@ async function unwrap2(alg, key, encryptedKey, p2c, p2s) {
   const derived = await deriveKey2(p2s, alg, p2c, key);
   return unwrap(alg.slice(-6), derived, encryptedKey);
 }
-var concatSalt = (alg, p2sInput) => concat(encode(alg), Uint8Array.of(0), p2sInput);
-var init_pbes2kw = __esm(() => {
-  init_base64url();
-  init_aeskw();
-  init_buffer_utils();
-  init_errors();
-});
 
 // node_modules/jose/dist/webapi/lib/check_key_length.js
 function checkKeyLength(alg, key) {
@@ -723,16 +692,6 @@ function checkKeyLength(alg, key) {
 }
 
 // node_modules/jose/dist/webapi/lib/rsaes.js
-async function encrypt(alg, key, cek) {
-  checkEncCryptoKey(key, alg, "encrypt");
-  checkKeyLength(alg, key);
-  return new Uint8Array(await crypto.subtle.encrypt(subtleAlgorithm(alg), key, cek));
-}
-async function decrypt2(alg, key, encryptedKey) {
-  checkEncCryptoKey(key, alg, "decrypt");
-  checkKeyLength(alg, key);
-  return new Uint8Array(await crypto.subtle.decrypt(subtleAlgorithm(alg), key, encryptedKey));
-}
 var subtleAlgorithm = (alg) => {
   switch (alg) {
     case "RSA-OAEP":
@@ -744,9 +703,16 @@ var subtleAlgorithm = (alg) => {
       throw new JOSENotSupported(`alg ${alg} is not supported either by JOSE or your javascript runtime`);
   }
 };
-var init_rsaes = __esm(() => {
-  init_errors();
-});
+async function encrypt(alg, key, cek) {
+  checkEncCryptoKey(key, alg, "encrypt");
+  checkKeyLength(alg, key);
+  return new Uint8Array(await crypto.subtle.encrypt(subtleAlgorithm(alg), key, cek));
+}
+async function decrypt2(alg, key, encryptedKey) {
+  checkEncCryptoKey(key, alg, "decrypt");
+  checkKeyLength(alg, key);
+  return new Uint8Array(await crypto.subtle.decrypt(subtleAlgorithm(alg), key, encryptedKey));
+}
 
 // node_modules/jose/dist/webapi/lib/cek.js
 function cekLength(alg) {
@@ -767,9 +733,6 @@ function cekLength(alg) {
   }
 }
 var generateCek = (alg) => crypto.getRandomValues(new Uint8Array(cekLength(alg) >> 3));
-var init_cek = __esm(() => {
-  init_errors();
-});
 
 // node_modules/jose/dist/webapi/lib/jwk_to_key.js
 function subtleMapping(jwk) {
@@ -880,9 +843,6 @@ async function jwkToKey(jwk) {
   delete keyData.use;
   return crypto.subtle.importKey("jwk", keyData, algorithm, jwk.ext ?? (jwk.d || jwk.priv ? false : true), jwk.key_ops ?? keyUsages);
 }
-var init_jwk_to_key = __esm(() => {
-  init_errors();
-});
 
 // node_modules/jose/dist/webapi/key/import.js
 async function importJWK(jwk, alg, options) {
@@ -919,11 +879,6 @@ async function importJWK(jwk, alg, options) {
       throw new JOSENotSupported('Unsupported "kty" (Key Type) Parameter value');
   }
 }
-var init_import = __esm(() => {
-  init_base64url();
-  init_jwk_to_key();
-  init_errors();
-});
 
 // node_modules/jose/dist/webapi/lib/encrypt.js
 async function cbcEncrypt(enc, plaintext, cek, iv, aad) {
@@ -990,13 +945,6 @@ async function encrypt2(enc, plaintext, cek, iv, aad) {
       throw new JOSENotSupported("Unsupported JWE Content Encryption Algorithm");
   }
 }
-var init_encrypt = __esm(() => {
-  init_buffer_utils();
-  init_check_iv_length();
-  init_check_cek_length();
-  init_iv();
-  init_errors();
-});
 
 // node_modules/jose/dist/webapi/lib/aesgcmkw.js
 async function wrap3(alg, key, cek, iv) {
@@ -1012,11 +960,6 @@ async function unwrap3(alg, key, encryptedKey, iv, tag) {
   const jweAlgorithm = alg.slice(0, 7);
   return decrypt(jweAlgorithm, key, encryptedKey, iv, tag, new Uint8Array);
 }
-var init_aesgcmkw = __esm(() => {
-  init_encrypt();
-  init_decrypt();
-  init_base64url();
-});
 
 // node_modules/jose/dist/webapi/lib/decrypt_key_management.js
 async function decryptKeyManagement(alg, key, encryptedKey, joseHeader, options) {
@@ -1130,17 +1073,6 @@ async function decryptKeyManagement(alg, key, encryptedKey, joseHeader, options)
     }
   }
 }
-var init_decrypt_key_management = __esm(() => {
-  init_aeskw();
-  init_ecdhes();
-  init_pbes2kw();
-  init_rsaes();
-  init_base64url();
-  init_errors();
-  init_cek();
-  init_import();
-  init_aesgcmkw();
-});
 
 // node_modules/jose/dist/webapi/lib/validate_crit.js
 function validateCrit(Err, recognizedDefault, recognizedOption, protectedHeader, joseHeader) {
@@ -1172,9 +1104,6 @@ function validateCrit(Err, recognizedDefault, recognizedOption, protectedHeader,
   }
   return new Set(protectedHeader.crit);
 }
-var init_validate_crit = __esm(() => {
-  init_errors();
-});
 
 // node_modules/jose/dist/webapi/lib/validate_algorithms.js
 function validateAlgorithms(option, algorithms) {
@@ -1188,42 +1117,14 @@ function validateAlgorithms(option, algorithms) {
 }
 
 // node_modules/jose/dist/webapi/lib/is_jwk.js
-var isJWK = (key) => isObject(key) && typeof key.kty === "string", isPrivateJWK = (key) => key.kty !== "oct" && (key.kty === "AKP" && typeof key.priv === "string" || typeof key.d === "string"), isPublicJWK = (key) => key.kty !== "oct" && key.d === undefined && key.priv === undefined, isSecretJWK = (key) => key.kty === "oct" && typeof key.k === "string";
-var init_is_jwk = () => {};
+var isJWK = (key) => isObject(key) && typeof key.kty === "string";
+var isPrivateJWK = (key) => key.kty !== "oct" && (key.kty === "AKP" && typeof key.priv === "string" || typeof key.d === "string");
+var isPublicJWK = (key) => key.kty !== "oct" && key.d === undefined && key.priv === undefined;
+var isSecretJWK = (key) => key.kty === "oct" && typeof key.k === "string";
 
 // node_modules/jose/dist/webapi/lib/normalize_key.js
-async function normalizeKey(key, alg) {
-  if (key instanceof Uint8Array) {
-    return key;
-  }
-  if (isCryptoKey(key)) {
-    return key;
-  }
-  if (isKeyObject(key)) {
-    if (key.type === "secret") {
-      return key.export();
-    }
-    if ("toCryptoKey" in key && typeof key.toCryptoKey === "function") {
-      try {
-        return handleKeyObject(key, alg);
-      } catch (err) {
-        if (err instanceof TypeError) {
-          throw err;
-        }
-      }
-    }
-    let jwk = key.export({ format: "jwk" });
-    return handleJWK(key, jwk, alg);
-  }
-  if (isJWK(key)) {
-    if (key.k) {
-      return decode(key.k);
-    }
-    return handleJWK(key, key, alg, true);
-  }
-  throw new Error("unreachable");
-}
-var cache, handleJWK = async (key, jwk, alg, freeze = false) => {
+var cache;
+var handleJWK = async (key, jwk, alg, freeze = false) => {
   cache ||= new WeakMap;
   let cached = cache.get(key);
   if (cached?.[alg]) {
@@ -1238,7 +1139,8 @@ var cache, handleJWK = async (key, jwk, alg, freeze = false) => {
     cached[alg] = cryptoKey;
   }
   return cryptoKey;
-}, handleKeyObject = (keyObject, alg) => {
+};
+var handleKeyObject = (keyObject, alg) => {
   cache ||= new WeakMap;
   let cached = cache.get(keyObject);
   if (cached?.[alg]) {
@@ -1359,27 +1261,41 @@ var cache, handleJWK = async (key, jwk, alg, freeze = false) => {
   }
   return cryptoKey;
 };
-var init_normalize_key = __esm(() => {
-  init_is_jwk();
-  init_base64url();
-  init_jwk_to_key();
-});
+async function normalizeKey(key, alg) {
+  if (key instanceof Uint8Array) {
+    return key;
+  }
+  if (isCryptoKey(key)) {
+    return key;
+  }
+  if (isKeyObject(key)) {
+    if (key.type === "secret") {
+      return key.export();
+    }
+    if ("toCryptoKey" in key && typeof key.toCryptoKey === "function") {
+      try {
+        return handleKeyObject(key, alg);
+      } catch (err) {
+        if (err instanceof TypeError) {
+          throw err;
+        }
+      }
+    }
+    let jwk = key.export({ format: "jwk" });
+    return handleJWK(key, jwk, alg);
+  }
+  if (isJWK(key)) {
+    if (key.k) {
+      return decode(key.k);
+    }
+    return handleJWK(key, key, alg, true);
+  }
+  throw new Error("unreachable");
+}
 
 // node_modules/jose/dist/webapi/lib/check_key_type.js
-function checkKeyType(alg, key, usage) {
-  switch (alg.substring(0, 2)) {
-    case "A1":
-    case "A2":
-    case "di":
-    case "HS":
-    case "PB":
-      symmetricTypeCheck(alg, key, usage);
-      break;
-    default:
-      asymmetricTypeCheck(alg, key, usage);
-  }
-}
-var tag = (key) => key?.[Symbol.toStringTag], jwkMatchesOp = (alg, key, usage) => {
+var tag = (key) => key?.[Symbol.toStringTag];
+var jwkMatchesOp = (alg, key, usage) => {
   if (key.use !== undefined) {
     let expected;
     switch (usage) {
@@ -1429,7 +1345,8 @@ var tag = (key) => key?.[Symbol.toStringTag], jwkMatchesOp = (alg, key, usage) =
     }
   }
   return true;
-}, symmetricTypeCheck = (alg, key, usage) => {
+};
+var symmetricTypeCheck = (alg, key, usage) => {
   if (key instanceof Uint8Array)
     return;
   if (isJWK(key)) {
@@ -1443,7 +1360,8 @@ var tag = (key) => key?.[Symbol.toStringTag], jwkMatchesOp = (alg, key, usage) =
   if (key.type !== "secret") {
     throw new TypeError(`${tag(key)} instances for symmetric algorithms must be of type "secret"`);
   }
-}, asymmetricTypeCheck = (alg, key, usage) => {
+};
+var asymmetricTypeCheck = (alg, key, usage) => {
   if (isJWK(key)) {
     switch (usage) {
       case "decrypt":
@@ -1481,9 +1399,19 @@ var tag = (key) => key?.[Symbol.toStringTag], jwkMatchesOp = (alg, key, usage) =
     }
   }
 };
-var init_check_key_type = __esm(() => {
-  init_is_jwk();
-});
+function checkKeyType(alg, key, usage) {
+  switch (alg.substring(0, 2)) {
+    case "A1":
+    case "A2":
+    case "di":
+    case "HS":
+    case "PB":
+      symmetricTypeCheck(alg, key, usage);
+      break;
+    default:
+      asymmetricTypeCheck(alg, key, usage);
+  }
+}
 
 // node_modules/jose/dist/webapi/jwe/flattened/decrypt.js
 async function flattenedDecrypt(jwe, key, options) {
@@ -1629,17 +1557,6 @@ async function flattenedDecrypt(jwe, key, options) {
   }
   return result;
 }
-var init_decrypt2 = __esm(() => {
-  init_base64url();
-  init_decrypt();
-  init_errors();
-  init_decrypt_key_management();
-  init_buffer_utils();
-  init_cek();
-  init_validate_crit();
-  init_normalize_key();
-  init_check_key_type();
-});
 
 // node_modules/jose/dist/webapi/jwe/compact/decrypt.js
 async function compactDecrypt(jwe, key, options) {
@@ -1666,17 +1583,9 @@ async function compactDecrypt(jwe, key, options) {
   }
   return result;
 }
-var init_decrypt3 = __esm(() => {
-  init_decrypt2();
-  init_errors();
-  init_buffer_utils();
-});
 
 // node_modules/jose/dist/webapi/lib/private_symbols.js
-var unprotected;
-var init_private_symbols = __esm(() => {
-  unprotected = Symbol();
-});
+var unprotected = Symbol();
 
 // node_modules/jose/dist/webapi/lib/key_to_jwk.js
 async function keyToJWK(key) {
@@ -1705,17 +1614,11 @@ async function keyToJWK(key) {
   }
   return jwk;
 }
-var init_key_to_jwk = __esm(() => {
-  init_base64url();
-});
 
 // node_modules/jose/dist/webapi/key/export.js
 async function exportJWK(key) {
   return keyToJWK(key);
 }
-var init_export = __esm(() => {
-  init_key_to_jwk();
-});
 
 // node_modules/jose/dist/webapi/lib/encrypt_key_management.js
 async function encryptKeyManagement(alg, enc, key, providedCek, providedParameters = {}) {
@@ -1798,18 +1701,6 @@ async function encryptKeyManagement(alg, enc, key, providedCek, providedParamete
   }
   return { cek, encryptedKey, parameters };
 }
-var init_encrypt_key_management = __esm(() => {
-  init_aeskw();
-  init_ecdhes();
-  init_pbes2kw();
-  init_rsaes();
-  init_base64url();
-  init_normalize_key();
-  init_cek();
-  init_errors();
-  init_export();
-  init_aesgcmkw();
-});
 
 // node_modules/jose/dist/webapi/jwe/flattened/encrypt.js
 class FlattenedEncrypt {
@@ -1966,17 +1857,6 @@ class FlattenedEncrypt {
     return jwe;
   }
 }
-var init_encrypt2 = __esm(() => {
-  init_base64url();
-  init_private_symbols();
-  init_encrypt();
-  init_encrypt_key_management();
-  init_errors();
-  init_buffer_utils();
-  init_validate_crit();
-  init_normalize_key();
-  init_check_key_type();
-});
 
 // node_modules/jose/dist/webapi/lib/subtle_dsa.js
 function subtleAlgorithm2(alg, algorithm) {
@@ -2009,9 +1889,6 @@ function subtleAlgorithm2(alg, algorithm) {
       throw new JOSENotSupported(`alg ${alg} is not supported either by JOSE or your javascript runtime`);
   }
 }
-var init_subtle_dsa = __esm(() => {
-  init_errors();
-});
 
 // node_modules/jose/dist/webapi/lib/get_sign_verify_key.js
 async function getSigKey(alg, key, usage) {
@@ -2024,7 +1901,6 @@ async function getSigKey(alg, key, usage) {
   checkSigCryptoKey(key, alg, usage);
   return key;
 }
-var init_get_sign_verify_key = () => {};
 
 // node_modules/jose/dist/webapi/lib/verify.js
 async function verify(alg, key, signature, data) {
@@ -2037,10 +1913,6 @@ async function verify(alg, key, signature, data) {
     return false;
   }
 }
-var init_verify = __esm(() => {
-  init_subtle_dsa();
-  init_get_sign_verify_key();
-});
 
 // node_modules/jose/dist/webapi/jws/flattened/verify.js
 async function flattenedVerify(jws, key, options) {
@@ -2143,15 +2015,6 @@ async function flattenedVerify(jws, key, options) {
   }
   return result;
 }
-var init_verify2 = __esm(() => {
-  init_base64url();
-  init_verify();
-  init_errors();
-  init_buffer_utils();
-  init_check_key_type();
-  init_validate_crit();
-  init_normalize_key();
-});
 
 // node_modules/jose/dist/webapi/jws/compact/verify.js
 async function compactVerify(jws, key, options) {
@@ -2172,13 +2035,15 @@ async function compactVerify(jws, key, options) {
   }
   return result;
 }
-var init_verify3 = __esm(() => {
-  init_verify2();
-  init_errors();
-  init_buffer_utils();
-});
 
 // node_modules/jose/dist/webapi/lib/jwt_claims_set.js
+var epoch = (date) => Math.floor(date.getTime() / 1000);
+var minute = 60;
+var hour = minute * 60;
+var day = hour * 24;
+var week = day * 7;
+var year = day * 365.25;
+var REGEX = /^(\+|\-)? ?(\d+|\d+\.\d+) ?(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)(?: (ago|from now))?$/i;
 function secs(str) {
   const matched = REGEX.exec(str);
   if (!matched || matched[4] && matched[1]) {
@@ -2234,6 +2099,21 @@ function validateInput(label, input) {
   }
   return input;
 }
+var normalizeTyp = (value) => {
+  if (value.includes("/")) {
+    return value.toLowerCase();
+  }
+  return `application/${value.toLowerCase()}`;
+};
+var checkAudiencePresence = (audPayload, audOption) => {
+  if (typeof audPayload === "string") {
+    return audOption.includes(audPayload);
+  }
+  if (Array.isArray(audPayload)) {
+    return audOption.some(Set.prototype.has.bind(new Set(audPayload)));
+  }
+  return false;
+};
 function validateClaimsSet(protectedHeader, encodedPayload, options = {}) {
   let payload;
   try {
@@ -2380,29 +2260,6 @@ class JWTClaimsBuilder {
     }
   }
 }
-var epoch = (date) => Math.floor(date.getTime() / 1000), minute = 60, hour, day, week, year, REGEX, normalizeTyp = (value) => {
-  if (value.includes("/")) {
-    return value.toLowerCase();
-  }
-  return `application/${value.toLowerCase()}`;
-}, checkAudiencePresence = (audPayload, audOption) => {
-  if (typeof audPayload === "string") {
-    return audOption.includes(audPayload);
-  }
-  if (Array.isArray(audPayload)) {
-    return audOption.some(Set.prototype.has.bind(new Set(audPayload)));
-  }
-  return false;
-};
-var init_jwt_claims_set = __esm(() => {
-  init_errors();
-  init_buffer_utils();
-  hour = minute * 60;
-  day = hour * 24;
-  week = day * 7;
-  year = day * 365.25;
-  REGEX = /^(\+|\-)? ?(\d+|\d+\.\d+) ?(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)(?: (ago|from now))?$/i;
-});
 
 // node_modules/jose/dist/webapi/jwt/verify.js
 async function jwtVerify(jwt, key, options) {
@@ -2417,12 +2274,6 @@ async function jwtVerify(jwt, key, options) {
   }
   return result;
 }
-var init_verify4 = __esm(() => {
-  init_verify3();
-  init_jwt_claims_set();
-  init_errors();
-});
-
 // node_modules/jose/dist/webapi/jwt/decrypt.js
 async function jwtDecrypt(jwt, key, options) {
   const decrypted = await compactDecrypt(jwt, key, options);
@@ -2443,12 +2294,6 @@ async function jwtDecrypt(jwt, key, options) {
   }
   return result;
 }
-var init_decrypt4 = __esm(() => {
-  init_decrypt3();
-  init_jwt_claims_set();
-  init_errors();
-});
-
 // node_modules/jose/dist/webapi/jwe/compact/encrypt.js
 class CompactEncrypt {
   #flattened;
@@ -2476,9 +2321,6 @@ class CompactEncrypt {
     return [jwe.protected, jwe.encrypted_key, jwe.iv, jwe.ciphertext, jwe.tag].join(".");
   }
 }
-var init_encrypt3 = __esm(() => {
-  init_encrypt2();
-});
 
 // node_modules/jose/dist/webapi/jwt/encrypt.js
 class EncryptJWT {
@@ -2584,11 +2426,6 @@ class EncryptJWT {
     return enc.encrypt(key, options);
   }
 }
-var init_encrypt4 = __esm(() => {
-  init_encrypt3();
-  init_jwt_claims_set();
-});
-
 // node_modules/jose/dist/webapi/jwks/local.js
 function getKtyFromAlg(alg) {
   switch (typeof alg === "string" && alg.slice(0, 2)) {
@@ -2703,15 +2540,18 @@ function createLocalJWKSet(jwks) {
   });
   return localJWKSet;
 }
-var init_local = __esm(() => {
-  init_import();
-  init_errors();
-});
 
 // node_modules/jose/dist/webapi/jwks/remote.js
 function isCloudflareWorkers() {
   return typeof WebSocketPair !== "undefined" || typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers" || typeof EdgeRuntime !== "undefined" && EdgeRuntime === "vercel";
 }
+var USER_AGENT;
+if (typeof navigator === "undefined" || !navigator.userAgent?.startsWith?.("Mozilla/5.0 ")) {
+  const NAME = "jose";
+  const VERSION = "v6.1.3";
+  USER_AGENT = `${NAME}/${VERSION}`;
+}
+var customFetch = Symbol();
 async function fetchJwks(url, headers, signal, fetchImpl = fetch) {
   const response = await fetchImpl(url, {
     method: "GET",
@@ -2733,6 +2573,7 @@ async function fetchJwks(url, headers, signal, fetchImpl = fetch) {
     throw new JOSEError("Failed to parse the JSON Web Key Set HTTP response as JSON");
   }
 }
+var jwksCache = Symbol();
 function isFreshJwksCache(input, cacheMaxAge) {
   if (typeof input !== "object" || input === null) {
     return false;
@@ -2863,19 +2704,6 @@ function createRemoteJWKSet(url, options) {
   });
   return remoteJWKSet;
 }
-var USER_AGENT, customFetch, jwksCache;
-var init_remote = __esm(() => {
-  init_errors();
-  init_local();
-  if (typeof navigator === "undefined" || !navigator.userAgent?.startsWith?.("Mozilla/5.0 ")) {
-    const NAME = "jose";
-    const VERSION = "v6.1.3";
-    USER_AGENT = `${NAME}/${VERSION}`;
-  }
-  customFetch = Symbol();
-  jwksCache = Symbol();
-});
-
 // node_modules/jose/dist/webapi/util/decode_protected_header.js
 function decodeProtectedHeader(token) {
   let protectedB64u;
@@ -2904,47 +2732,6 @@ function decodeProtectedHeader(token) {
     throw new TypeError("Invalid Token or Protected Header formatting");
   }
 }
-var init_decode_protected_header = __esm(() => {
-  init_base64url();
-  init_buffer_utils();
-});
-
-// node_modules/jose/dist/webapi/index.js
-var init_webapi = __esm(() => {
-  init_verify4();
-  init_decrypt4();
-  init_encrypt4();
-  init_remote();
-  init_decode_protected_header();
-});
-
-// src/auth/jwt.ts
-function getJWKS(authBaseUrl) {
-  let jwks = jwksCache2.get(authBaseUrl);
-  if (!jwks) {
-    jwks = createRemoteJWKSet(new URL(`${authBaseUrl}/.well-known/jwks.json`));
-    jwksCache2.set(authBaseUrl, jwks);
-  }
-  return jwks;
-}
-async function verifyAccessToken(token, config) {
-  const jwks = getJWKS(config.authBaseUrl);
-  const { payload } = await jwtVerify(token, jwks, {
-    issuer: config.issuer ?? config.authBaseUrl
-  });
-  if (!payload.sub) {
-    throw new Error("Missing required 'sub' claim");
-  }
-  return payload;
-}
-var jwksCache2;
-var init_jwt = __esm(() => {
-  init_webapi();
-  jwksCache2 = new Map;
-});
-
-// src/graphql/accessToken.ts
-init_webapi();
 // node_modules/@tanstack/query-core/build/modern/timeoutManager.js
 var defaultTimeoutProvider = {
   setTimeout: (callback, delay) => setTimeout(callback, delay),
@@ -4862,8 +4649,25 @@ var createAccessTokenVerifier = (config) => {
   };
   return { verify, getCachedClaims, queryClient };
 };
+// src/auth/accessTokenRefused.ts
+var ACCESS_TOKEN_REFUSAL = {
+  invalidAudience: "INVALID_TOKEN_AUDIENCE",
+  notAccessToken: "NOT_AN_ACCESS_TOKEN",
+  opaqueRefused: "OPAQUE_TOKEN_REFUSED",
+  inactive: "TOKEN_INACTIVE",
+  subjectMismatch: "SUBJECT_MISMATCH"
+};
+
+class AccessTokenRefusedError extends Error {
+  code;
+  status = 401;
+  constructor(message, code) {
+    super(message);
+    this.name = "AccessTokenRefusedError";
+    this.code = code;
+  }
+}
 // src/auth/cache.ts
-init_webapi();
 var COOKIE_TTL_SECONDS = 60 * 60 * 24 * 7;
 async function deriveKeyFromSecret(secret, salt, info) {
   const encoder = new TextEncoder;
@@ -5224,6 +5028,28 @@ var hostSetCookieForwarder = (server) => {
   return null;
 };
 
+// src/auth/jwt.ts
+var jwksCache2 = new Map;
+function getJWKS(authBaseUrl) {
+  let jwks = jwksCache2.get(authBaseUrl);
+  if (!jwks) {
+    jwks = createRemoteJWKSet(new URL(`${authBaseUrl}/.well-known/jwks.json`));
+    jwksCache2.set(authBaseUrl, jwks);
+  }
+  return jwks;
+}
+async function verifyAccessToken(token, config) {
+  const jwks = getJWKS(config.authBaseUrl);
+  const { payload } = await jwtVerify(token, jwks, {
+    issuer: config.issuer ?? config.authBaseUrl,
+    ...config.audience ? { audience: config.audience } : {}
+  });
+  if (!payload.sub) {
+    throw new Error("Missing required 'sub' claim");
+  }
+  return payload;
+}
+
 // src/auth/userInfoError.ts
 class UserInfoError extends Error {
   status;
@@ -5236,8 +5062,11 @@ class UserInfoError extends Error {
 var isAccessTokenRejected = (err) => typeof err === "object" && err !== null && err.status === 401;
 
 // src/auth/resolve.ts
-async function fetchUserInfo(token, userinfoUrl) {
-  const response = await fetch(userinfoUrl, {
+var normalize2 = (value) => value.replace(/\/+$/, "");
+var toAudiences = (audience) => (typeof audience === "string" ? [audience] : [...audience ?? []]).map(normalize2).filter((value) => value.length > 0);
+var warnedMissingAudience = false;
+async function fetchUserInfo(token, userinfoUrl, doFetch = fetch) {
+  const response = await doFetch(userinfoUrl, {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(1e4)
   });
@@ -5246,13 +5075,75 @@ async function fetchUserInfo(token, userinfoUrl) {
   }
   return response.json();
 }
-async function resolveAccessToken(token, config) {
-  const isJwt = token.split(".").length === 3;
-  if (isJwt) {
-    await Promise.resolve().then(() => init_jwt());
-    await verifyAccessToken(token, config);
+async function verifyJwtAccessToken(token, config, audiences) {
+  const { typ } = decodeProtectedHeader(token);
+  if (typ !== undefined && !/^(at\+)?jwt$/i.test(typ)) {
+    throw new AccessTokenRefusedError(`Unexpected token type ${typ}`, ACCESS_TOKEN_REFUSAL.notAccessToken);
   }
-  return fetchUserInfo(token, config.userinfoUrl);
+  const { payload } = await jwtVerify(token, config.jwks ?? getJWKS(config.authBaseUrl), { issuer: config.issuer ?? config.authBaseUrl });
+  if (!payload.sub) {
+    throw new Error("Missing required 'sub' claim");
+  }
+  if (audiences.length === 0)
+    return payload;
+  const tokenAudiences = (Array.isArray(payload.aud) ? payload.aud : [payload.aud]).filter((value) => typeof value === "string").map(normalize2);
+  if (!tokenAudiences.some((value) => audiences.includes(value))) {
+    throw new AccessTokenRefusedError("Access token audience is not accepted by this API", ACCESS_TOKEN_REFUSAL.invalidAudience);
+  }
+  if (typeof payload.scope !== "string") {
+    throw new AccessTokenRefusedError("Token is not an access token", ACCESS_TOKEN_REFUSAL.notAccessToken);
+  }
+  return payload;
+}
+async function introspectOpaqueToken(token, rule, config) {
+  const url = rule.url ?? `${normalize2(config.authBaseUrl)}/oauth2/introspect`;
+  const doFetch = config.fetch ?? fetch;
+  for (const client of rule.clients) {
+    const response = await doFetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${btoa(`${client.clientId}:${client.clientSecret}`)}`,
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: new URLSearchParams({
+        token,
+        token_type_hint: "access_token"
+      }).toString(),
+      signal: AbortSignal.timeout(1e4)
+    });
+    if (!response.ok) {
+      throw new UserInfoError(`Introspection request failed: ${response.status}`, response.status === 401 ? 500 : response.status);
+    }
+    const result = await response.json();
+    if (result.active === true)
+      return result.sub;
+  }
+  throw new AccessTokenRefusedError("Access token was not issued to this API's client", ACCESS_TOKEN_REFUSAL.inactive);
+}
+async function resolveAccessToken(token, config) {
+  const audiences = toAudiences(config.audience);
+  if (audiences.length === 0 && !warnedMissingAudience) {
+    warnedMissingAudience = true;
+    console.warn("[auth] resolveAccessToken called without an audience: any Gatekeeper JWT is accepted, including tokens minted for other APIs. Set `audience` to this API's resource; a later release refuses every JWT when it is unset");
+  }
+  const isJwt = token.split(".").length === 3;
+  let expectedSub;
+  if (isJwt) {
+    expectedSub = (await verifyJwtAccessToken(token, config, audiences)).sub;
+  } else {
+    const rule = config.opaqueTokens ?? "userinfo";
+    if (rule === "refuse") {
+      throw new AccessTokenRefusedError("This API accepts only JWT access tokens", ACCESS_TOKEN_REFUSAL.opaqueRefused);
+    }
+    if (rule !== "userinfo") {
+      expectedSub = await introspectOpaqueToken(token, rule.introspection, config);
+    }
+  }
+  const claims = await fetchUserInfo(token, config.userinfoUrl, config.fetch);
+  if (expectedSub !== undefined && claims.sub !== expectedSub) {
+    throw new AccessTokenRefusedError("Userinfo subject does not match the token", ACCESS_TOKEN_REFUSAL.subjectMismatch);
+  }
+  return claims;
 }
 
 // src/auth/organizations.ts
@@ -5672,10 +5563,6 @@ var buildIdpLogoutUrl = ({
     url.searchParams.set("accounts", accounts);
   return url.toString();
 };
-
-// src/auth/index.ts
-init_jwt();
-
 // src/auth/oauth.ts
 function createOmniOAuthConfig(config) {
   return {
@@ -5704,7 +5591,6 @@ function createOmniOAuthConfig(config) {
   };
 }
 // src/auth/oidc.ts
-init_webapi();
 var DISCOVERY_TTL = 24 * 60 * 60 * 1000;
 var JWKS_TTL = 60 * 60 * 1000;
 var discoveryUrl = (issuer) => `${issuer.replace(/\/+$/, "")}/.well-known/openid-configuration`;
@@ -5810,6 +5696,8 @@ var redactSessionToken = () => {
 var switchAccountParams = (loginHint) => loginHint ? { prompt: "select_account", login_hint: loginHint } : { prompt: "select_account" };
 export {
   ACCESS_TOKEN_ERROR,
+  ACCESS_TOKEN_REFUSAL,
+  AccessTokenRefusedError,
   AuthenticationError,
   GATEKEEPER_CLIENT_IP_HEADER,
   GATEKEEPER_FORWARDER_HEADER,
