@@ -1,4 +1,9 @@
-import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify } from "jose";
+import {
+  createRemoteJWKSet,
+  decodeJwt,
+  decodeProtectedHeader,
+  jwtVerify,
+} from "jose";
 
 import {
   hasAcceptedAudience,
@@ -45,7 +50,29 @@ type AccessTokenVerifierConfig = {
   jwks?: JWTVerifyGetKey;
   /** Fetch override (tests) */
   fetch?: typeof fetch;
+  /**
+   * The API's own first-party OAuth client ids. An opaque access token is
+   * accepted only when userinfo names one of them as its issuing client
+   * (`azp`), which refuses another product's token and a self-registered
+   * client's token. Unset or empty keeps opaque tokens unbound (any client),
+   * with a warning at creation
+   */
+  clientIds?: string | readonly string[];
+  /**
+   * `enforce` (default) refuses every token the checks above refuse. `log`
+   * is the rollout step: a token refused only by this API's policy (audience,
+   * token type, `scope`, subject or client) is still accepted the old way
+   * (signature and issuer, then userinfo) and a warning is logged once per
+   * reason, audience and client. Expired, forged or malformed tokens and
+   * userinfo refusals are refused in both modes. See `resolveAccessTokenMode`
+   */
+  mode?: AccessTokenMode;
+  /** Logger for the creation line and policy warnings (defaults to `console`) */
+  logger?: Pick<Console, "info" | "warn">;
 };
+
+/** Whether the API refuses or only logs tokens its policy would refuse */
+type AccessTokenMode = "log" | "enforce";
 
 type VerifiedAccessToken = {
   /** Userinfo claims for the token, the authoritative identity */
@@ -78,7 +105,53 @@ const ACCESS_TOKEN_ERROR = {
   userinfoRejected: "USERINFO_REJECTED",
   userinfoUnavailable: "USERINFO_UNAVAILABLE",
   subjectMismatch: "SUBJECT_MISMATCH",
+  invalidClient: "INVALID_TOKEN_CLIENT",
 } as const;
+
+/**
+ * A refusal that comes from this API's policy rather than from the token
+ * being bad, which `log` mode waives. Still an `AuthenticationError`
+ */
+class PolicyRefusal extends AuthenticationError {
+  /** The token's verified payload, when the signature was already checked */
+  readonly payload?: JWTPayload;
+
+  constructor(message: string, code: string, payload?: JWTPayload) {
+    super(message, code);
+    this.payload = payload;
+  }
+}
+
+/** Most distinct mismatch warnings kept per verifier before they stop logging */
+const MAX_WARNED_MISMATCHES = 1000;
+
+/**
+ * Read an access token mode from config (e.g. `AUTH_AUDIENCE_MODE`). Unset
+ * means `log`, with a warning (the rollout default); an unrecognized value also
+ * means `log` with a warning naming it, so a typo never silently picks a mode
+ * @param value - Raw config value
+ * @param name - Config name for the warnings
+ */
+const resolveAccessTokenMode = (
+  value: string | undefined,
+  name = "AUTH_AUDIENCE_MODE",
+): AccessTokenMode => {
+  const normalized = value?.trim().toLowerCase();
+
+  if (!normalized) {
+    console.warn(
+      `${name} not set, access tokens for other APIs or clients are logged, not refused`,
+    );
+    return "log";
+  }
+
+  if (normalized === "log" || normalized === "enforce") return normalized;
+
+  console.warn(
+    `${name} is "${value}", expected "log" or "enforce"; using "log", so access tokens for other APIs or clients are logged, not refused`,
+  );
+  return "log";
+};
 
 /**
  * How long after a token was last verified its claims may be served while
@@ -105,6 +178,37 @@ const createAccessTokenVerifier = (
   const audiences = toAudienceList(config.audience ?? []);
   const queryClient = config.queryClient ?? createAuthQueryClient();
   const doFetch = config.fetch ?? fetch;
+  const mode: AccessTokenMode = config.mode ?? "enforce";
+  const logger = config.logger ?? console;
+  const clientIds = (
+    typeof config.clientIds === "string"
+      ? config.clientIds.split(",")
+      : [...(config.clientIds ?? [])]
+  )
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0);
+
+  logger.info(
+    `[auth] Access token check: mode=${mode} audiences=${audiences.join(",") || "(none, every JWT refused)"} clients=${clientIds.join(",") || "(any)"}`,
+  );
+  if (clientIds.length === 0) {
+    logger.warn(
+      "[auth] No client ids configured, opaque access tokens from any client are accepted",
+    );
+  }
+
+  const warned = new Set<string>();
+  /** Log a waived refusal once per reason, audience and client */
+  const warnOnce = (code: string, aud: unknown, azp: unknown): void => {
+    const audience = Array.isArray(aud) ? aud.join(",") : String(aud ?? "-");
+    const client = String(azp ?? "-");
+    const key = `${code}|${audience}|${client}`;
+    if (warned.has(key) || warned.size >= MAX_WARNED_MISMATCHES) return;
+    warned.add(key);
+    logger.warn(
+      `[auth] ${code} (log mode, accepted): aud=${audience} azp=${client}`,
+    );
+  };
 
   let jwks: JWTVerifyGetKey | undefined = config.jwks;
   const getJwks = (): JWTVerifyGetKey => {
@@ -114,26 +218,12 @@ const createAccessTokenVerifier = (
 
   /** Verify a JWT access token locally, refusing ID tokens and other APIs' tokens */
   const verifyJwt = async (token: string): Promise<JWTPayload> => {
-    if (audiences.length === 0) {
-      throw new AuthenticationError(
-        "This API accepts no JWT access tokens",
-        ACCESS_TOKEN_ERROR.invalidAudience,
-      );
-    }
-
     let typ: string | undefined;
     try {
       ({ typ } = decodeProtectedHeader(token));
     } catch {
       throw new AuthenticationError(
         "Access token is malformed",
-        ACCESS_TOKEN_ERROR.invalidToken,
-      );
-    }
-
-    if (!isAccessTokenType(typ)) {
-      throw new AuthenticationError(
-        `Unexpected token type ${typ}`,
         ACCESS_TOKEN_ERROR.invalidToken,
       );
     }
@@ -157,26 +247,47 @@ const createAccessTokenVerifier = (
       );
     }
 
+    // Policy checks run after the signature, so a waived refusal in `log`
+    // mode always carries a verified payload
+    if (!isAccessTokenType(typ)) {
+      throw new PolicyRefusal(
+        `Unexpected token type ${typ}`,
+        ACCESS_TOKEN_ERROR.invalidToken,
+        payload,
+      );
+    }
+
     if (!payload.sub) {
-      throw new AuthenticationError(
+      throw new PolicyRefusal(
         "Missing required 'sub' claim",
         ACCESS_TOKEN_ERROR.invalidToken,
+        payload,
+      );
+    }
+
+    if (audiences.length === 0) {
+      throw new PolicyRefusal(
+        "This API accepts no JWT access tokens",
+        ACCESS_TOKEN_ERROR.invalidAudience,
+        payload,
       );
     }
 
     if (!hasAcceptedAudience(payload, audiences)) {
-      throw new AuthenticationError(
+      throw new PolicyRefusal(
         "Access token audience is not accepted by this API",
         ACCESS_TOKEN_ERROR.invalidAudience,
+        payload,
       );
     }
 
     // An ID token never carries `scope`; an access token always does. This
     // holds even if an OAuth client id were ever equal to a resource URL
     if (!hasScopeClaim(payload)) {
-      throw new AuthenticationError(
+      throw new PolicyRefusal(
         "Token is not an access token",
         ACCESS_TOKEN_ERROR.notAccessToken,
+        payload,
       );
     }
 
@@ -271,15 +382,96 @@ const createAccessTokenVerifier = (
     }
   };
 
+  /**
+   * Refuse a policy failure in `enforce` mode; in `log` mode warn once and let
+   * the token through
+   */
+  const applyPolicy = (refusal: PolicyRefusal, aud: unknown, azp: unknown) => {
+    if (mode === "enforce") throw refusal;
+    warnOnce(refusal.code, aud, azp);
+  };
+
+  /**
+   * Verify a JWT, serving the token's last verified claims through a signing
+   * key outage within the same grace as a userinfo outage
+   */
+  const verifyJwtWithGrace = async (
+    token: string,
+  ): Promise<{ jwt: JWTPayload; cachedClaims?: UserInfoClaims }> => {
+    try {
+      return { jwt: await verifyJwt(token) };
+    } catch (err) {
+      if (
+        !(err instanceof AuthenticationError) ||
+        err.code !== ACCESS_TOKEN_ERROR.userinfoUnavailable
+      ) {
+        throw err;
+      }
+
+      const state = queryClient.getQueryState<UserInfoClaims>(queryKey(token));
+      if (
+        state?.data !== undefined &&
+        Date.now() - state.dataUpdatedAt <= OUTAGE_GRACE_MS
+      ) {
+        logger.warn(
+          "[auth] Identity provider signing keys unavailable, serving the token's last verified claims",
+        );
+        // Cached claims exist only for a token this verifier already accepted
+        return { jwt: decodeJwt(token), cachedClaims: state.data };
+      }
+
+      throw err;
+    }
+  };
+
   const verify = async (token: string): Promise<VerifiedAccessToken> => {
-    const jwt = isJwtFormat(token) ? await verifyJwt(token) : null;
+    if (!isJwtFormat(token)) {
+      const claims = await readClaims(token);
+      const azp = (claims as { azp?: unknown }).azp;
+
+      if (
+        clientIds.length > 0 &&
+        (typeof azp !== "string" || !clientIds.includes(azp))
+      ) {
+        applyPolicy(
+          new PolicyRefusal(
+            "Access token was not issued to this API's client",
+            ACCESS_TOKEN_ERROR.invalidClient,
+          ),
+          undefined,
+          azp,
+        );
+      }
+
+      return { claims, jwt: null };
+    }
+
+    let jwt: JWTPayload;
+    try {
+      const verified = await verifyJwtWithGrace(token);
+      if (verified.cachedClaims) {
+        return { claims: verified.cachedClaims, jwt: verified.jwt };
+      }
+      jwt = verified.jwt;
+    } catch (err) {
+      if (!(err instanceof PolicyRefusal) || !err.payload) throw err;
+
+      applyPolicy(err, err.payload.aud, err.payload.azp);
+      // `log` mode: accepted the old way, by userinfo alone
+      return { claims: await readClaims(token), jwt: err.payload };
+    }
+
     const claims = await readClaims(token);
 
     // OIDC Core 5.3.2: userinfo must describe the token's own subject
-    if (jwt && jwt.sub !== claims.sub) {
-      throw new AuthenticationError(
-        "Userinfo subject does not match the token",
-        ACCESS_TOKEN_ERROR.subjectMismatch,
+    if (jwt.sub !== claims.sub) {
+      applyPolicy(
+        new PolicyRefusal(
+          "Userinfo subject does not match the token",
+          ACCESS_TOKEN_ERROR.subjectMismatch,
+        ),
+        jwt.aud,
+        jwt.azp,
       );
     }
 
@@ -290,8 +482,14 @@ const createAccessTokenVerifier = (
 };
 
 export type {
+  AccessTokenMode,
   AccessTokenVerifier,
   AccessTokenVerifierConfig,
   VerifiedAccessToken,
 };
-export { ACCESS_TOKEN_ERROR, createAccessTokenVerifier, isJwtFormat };
+export {
+  ACCESS_TOKEN_ERROR,
+  createAccessTokenVerifier,
+  isJwtFormat,
+  resolveAccessTokenMode,
+};

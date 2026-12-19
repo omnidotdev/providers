@@ -2,6 +2,7 @@ export {
   ACCESS_TOKEN_ERROR,
   createAccessTokenVerifier,
   isJwtFormat,
+  resolveAccessTokenMode,
 } from "./accessToken";
 export { createArmorPlugins } from "./armor";
 export {
@@ -22,6 +23,7 @@ export {
 } from "./queryLimits";
 
 export type {
+  AccessTokenMode,
   AccessTokenVerifier,
   AccessTokenVerifierConfig,
   VerifiedAccessToken,
