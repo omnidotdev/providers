@@ -250,6 +250,16 @@ const createAccessTokenVerifier = (
 
   /** Verify a JWT access token locally, refusing ID tokens and other APIs' tokens */
   const verifyJwt = async (token: string): Promise<JWTPayload> => {
+    // An API that names no audience refuses every JWT before touching the key
+    // set, so a key outage or a forged token never changes the answer. `log`
+    // mode verifies first, so the waived refusal carries a checked payload
+    if (mode === "enforce" && audiences.length === 0) {
+      throw new AuthenticationError(
+        "This API accepts no JWT access tokens",
+        ACCESS_TOKEN_ERROR.invalidAudience,
+      );
+    }
+
     let typ: string | undefined;
     try {
       ({ typ } = decodeProtectedHeader(token));
@@ -426,9 +436,11 @@ const createAccessTokenVerifier = (
   };
 
   /**
-   * Refuse a policy failure in `enforce` mode, dropping any claims cached for
-   * the token so an outage cannot serve them later; in `log` mode warn once and
-   * let the token through
+   * Refuse a policy failure in `enforce` mode; in `log` mode warn once and let
+   * the token through. Only a subject mismatch drops the token's cached claims,
+   * since userinfo itself disowned them: every other refusal is this API's own
+   * policy, which the outage grace checks again, and the cache may be shared
+   * with a verifier whose policy accepts the token
    */
   const applyPolicy = (
     token: string,
@@ -437,7 +449,9 @@ const createAccessTokenVerifier = (
     azp: unknown,
   ) => {
     if (mode === "enforce") {
-      queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
+      if (refusal.code === ACCESS_TOKEN_ERROR.subjectMismatch) {
+        queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
+      }
       throw refusal;
     }
     warnOnce(refusal.code, aud, azp);
@@ -472,7 +486,17 @@ const createAccessTokenVerifier = (
       // again here: issuer, expiry and not-before (as `jwtVerify` checks
       // them), then this API's own policy, since the cache may be shared with
       // a verifier for another API
-      const payload = decodeJwt(token);
+      let payload: JWTPayload;
+      let typ: string | undefined;
+      try {
+        payload = decodeJwt(token);
+        ({ typ } = decodeProtectedHeader(token));
+      } catch {
+        throw new AuthenticationError(
+          "Access token is malformed",
+          ACCESS_TOKEN_ERROR.invalidToken,
+        );
+      }
       const now = Date.now();
       if (
         payload.iss !== issuer ||
@@ -487,7 +511,7 @@ const createAccessTokenVerifier = (
           ACCESS_TOKEN_ERROR.invalidToken,
         );
       }
-      checkPolicy(payload, decodeProtectedHeader(token).typ);
+      checkPolicy(payload, typ);
 
       warnOutage(
         "[auth] Identity provider signing keys unavailable, checking the token against its last verified claims",

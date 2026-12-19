@@ -4669,6 +4669,9 @@ var createAccessTokenVerifier = (config) => {
     return jwks;
   };
   const verifyJwt = async (token) => {
+    if (mode === "enforce" && audiences.length === 0) {
+      throw new AuthenticationError("This API accepts no JWT access tokens", ACCESS_TOKEN_ERROR.invalidAudience);
+    }
     let typ;
     try {
       ({ typ } = decodeProtectedHeader(token));
@@ -4753,7 +4756,9 @@ var createAccessTokenVerifier = (config) => {
   };
   const applyPolicy = (token, refusal, aud, azp) => {
     if (mode === "enforce") {
-      queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
+      if (refusal.code === ACCESS_TOKEN_ERROR.subjectMismatch) {
+        queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
+      }
       throw refusal;
     }
     warnOnce(refusal.code, aud, azp);
@@ -4769,13 +4774,20 @@ var createAccessTokenVerifier = (config) => {
       if (state?.data === undefined || Date.now() - state.dataUpdatedAt > OUTAGE_GRACE_MS) {
         throw err;
       }
-      const payload = decodeJwt(token);
+      let payload;
+      let typ;
+      try {
+        payload = decodeJwt(token);
+        ({ typ } = decodeProtectedHeader(token));
+      } catch {
+        throw new AuthenticationError("Access token is malformed", ACCESS_TOKEN_ERROR.invalidToken);
+      }
       const now = Date.now();
       if (payload.iss !== issuer || typeof payload.exp !== "number" || payload.exp * 1000 <= now || payload.nbf !== undefined && (typeof payload.nbf !== "number" || payload.nbf * 1000 > now)) {
         queryClient.removeQueries({ queryKey: queryKey(token), exact: true });
         throw new AuthenticationError("Access token issuer or validity period is invalid", ACCESS_TOKEN_ERROR.invalidToken);
       }
-      checkPolicy(payload, decodeProtectedHeader(token).typ);
+      checkPolicy(payload, typ);
       warnOutage("[auth] Identity provider signing keys unavailable, checking the token against its last verified claims");
       return payload;
     }

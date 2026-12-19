@@ -670,6 +670,68 @@ describe("createAccessTokenVerifier policy modes", () => {
     }
   });
 
+  it("refuses every JWT before reading the key set when no audience is set, as before", async () => {
+    let keyReads = 0;
+    const countingJwks = (async (...args: Parameters<JWTVerifyGetKey>) => {
+      keyReads++;
+      return jwks(...args);
+    }) as JWTVerifyGetKey;
+    const downJwks = (async () => {
+      keyReads++;
+      throw Object.assign(new Error("JWKS timeout"), {
+        code: "ERR_JWKS_TIMEOUT",
+      });
+    }) as unknown as JWTVerifyGetKey;
+    const other = await generateKeyPair("RS256");
+    const forged = await sign(
+      { iss: ISSUER, sub: "user-1", aud: RESOURCE, scope: "openid" },
+      { key: other.privateKey },
+    );
+
+    // Unset audience with the default mode, as existing callers construct it
+    for (const keySet of [countingJwks, downJwks]) {
+      for (const token of [await accessToken(), forged]) {
+        const verifier = createAccessTokenVerifier({
+          authBaseUrl: ISSUER,
+          jwks: keySet,
+          fetch: fakeUserinfo(() => ok()).fetchFn,
+        });
+        await expectCode(
+          verifier.verify(token),
+          ACCESS_TOKEN_ERROR.invalidAudience,
+        );
+      }
+    }
+    expect(keyReads).toBe(0);
+
+    // `log` mode still checks the signature first
+    const { verifier } = verifierFor("log", undefined, {
+      audience: [],
+      jwks: countingJwks,
+    });
+    expect((await verifier.verify(await accessToken())).claims.sub).toBe(
+      "user-1",
+    );
+    expect(keyReads).toBe(1);
+  });
+
+  it("does not drop another verifier's cached claims when refusing by its own policy", async () => {
+    const queryClient = createAuthQueryClient();
+    const token = await accessToken();
+    const { verifier: apiA } = verifierFor("enforce", undefined, {
+      queryClient,
+    });
+    await apiA.verify(token);
+
+    const { verifier: apiB } = verifierFor("enforce", undefined, {
+      queryClient,
+      audience: OTHER_RESOURCE,
+    });
+    await expectCode(apiB.verify(token), ACCESS_TOKEN_ERROR.invalidAudience);
+
+    expect(apiA.getCachedClaims(token)?.sub).toBe("user-1");
+  });
+
   describe("opaque tokens bound to the API's clients", () => {
     it("accepts a token userinfo says was issued to one of the API's clients", async () => {
       const { verifier } = verifierFor("enforce", () => okFrom("app-2"), {
