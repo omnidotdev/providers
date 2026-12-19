@@ -1,5 +1,17 @@
 # @omnidotdev/providers
 
+## 0.37.0
+
+### Minor Changes
+
+- [#215](https://github.com/omnidotdev/providers/pull/215) [`9415125`](https://github.com/omnidotdev/providers/commit/9415125c1d14cb4a0992035e65b4656e9577da3b) Thanks [@coopbri](https://github.com/coopbri)! - `resolveAccessToken` takes an `audience` and refuses JWT access tokens minted for other APIs, and treats an expired or invalid JWT as refused rather than as an outage. Calls without an audience keep working for now but log a warning, and a new `opaqueTokens` option lets an API refuse opaque tokens or accept only those issued to its own client.
+
+- [#217](https://github.com/omnidotdev/providers/pull/217) [`b41b283`](https://github.com/omnidotdev/providers/commit/b41b2831dbf8df9e5ef39346bd3f88686a73f679) Thanks [@coopbri](https://github.com/coopbri)! - `createAccessTokenVerifier` can accept opaque access tokens only from an API's own sign-in clients (`clientIds`), has a `log` mode that records tokens it would refuse without refusing them, and rides out a brief signing key outage. It now refuses JWT access tokens with no expiry, and `resolveAccessToken` introspection requires the answer to name the API's own client.
+
+### Patch Changes
+
+- [#215](https://github.com/omnidotdev/providers/pull/215) [`9415125`](https://github.com/omnidotdev/providers/commit/9415125c1d14cb4a0992035e65b4656e9577da3b) Thanks [@coopbri](https://github.com/coopbri)! - `createAccessTokenVerifier` now reports an identity provider signing key outage as unavailable instead of as an invalid token, so a brief outage no longer signs people out.
+
 ## 0.36.0
 
 ### Minor Changes
