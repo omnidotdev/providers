@@ -13,6 +13,10 @@ export {
   createGetOrganizationClaimsFromCache,
   extractBearerToken,
 } from "../graphql/authentication";
+export {
+  ACCESS_TOKEN_REFUSAL,
+  AccessTokenRefusedError,
+} from "./accessTokenRefused";
 export { createAuthCache } from "./cache";
 export { extractOrgClaims } from "./claims";
 export {
@@ -58,6 +62,7 @@ export type {
   AccessTokenVerifierConfig,
   VerifiedAccessToken,
 } from "../graphql/accessToken";
+export type { AccessTokenRefusal } from "./accessTokenRefused";
 export type { AuthCache, AuthCacheConfig, CachedAuthData } from "./cache";
 export type { GatekeeperForwarder } from "./gatekeeperForwarding";
 export type {
@@ -91,7 +96,12 @@ export type {
   OrganizationHydrator,
   OrganizationHydratorConfig,
 } from "./organizations";
-export type { ResolveAccessTokenConfig } from "./resolve";
+export type {
+  IntrospectionClient,
+  OpaqueTokenIntrospection,
+  OpaqueTokenRule,
+  ResolveAccessTokenConfig,
+} from "./resolve";
 export type { AuthStatus } from "./sessionStatus";
 export type { EnsureFreshTokenConfig, TokenResult } from "./token";
 export type {

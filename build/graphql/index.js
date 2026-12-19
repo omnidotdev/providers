@@ -1464,6 +1464,21 @@ function decodeProtectedHeader(token) {
     throw new TypeError("Invalid Token or Protected Header formatting");
   }
 }
+// src/auth/accessTokenChecks.ts
+var normalizeIdentifier = (value) => value.replace(/\/+$/, "");
+var toAudienceList = (audience) => (typeof audience === "string" ? [audience] : [...audience]).map(normalizeIdentifier).filter((value) => value.length > 0);
+var hasAcceptedAudience = (payload, audiences) => (Array.isArray(payload.aud) ? payload.aud : [payload.aud]).filter((value) => typeof value === "string").map(normalizeIdentifier).some((value) => audiences.includes(value));
+var isAccessTokenType = (typ) => typ === undefined || /^(application\/)?(at\+)?jwt$/i.test(typ);
+var hasScopeClaim = (payload) => typeof payload.scope === "string";
+var KEY_SET_UNAVAILABLE_CODES = new Set([
+  "ERR_JWKS_TIMEOUT",
+  "ERR_JWKS_INVALID",
+  "ERR_JOSE_GENERIC"
+]);
+var isTokenFault = (err) => {
+  const code = err?.code;
+  return typeof code === "string" && code.startsWith("ERR_J") && !KEY_SET_UNAVAILABLE_CODES.has(code);
+};
 // node_modules/@tanstack/query-core/build/modern/timeoutManager.js
 var defaultTimeoutProvider = {
   setTimeout: (callback, delay) => setTimeout(callback, delay),
@@ -3305,13 +3320,12 @@ var ACCESS_TOKEN_ERROR = {
   subjectMismatch: "SUBJECT_MISMATCH"
 };
 var OUTAGE_GRACE_MS = 5 * 60000;
-var normalize = (value) => value.replace(/\/+$/, "");
 var isJwtFormat = (token) => token.split(".").length === 3;
 var createAccessTokenVerifier = (config) => {
-  const baseUrl = normalize(config.authBaseUrl);
+  const baseUrl = normalizeIdentifier(config.authBaseUrl);
   const issuer = config.issuer ?? baseUrl;
   const userinfoUrl = config.userinfoUrl ?? `${baseUrl}/oauth2/userinfo`;
-  const audiences = (typeof config.audience === "string" ? [config.audience] : [...config.audience ?? []]).map(normalize).filter((value) => value.length > 0);
+  const audiences = toAudienceList(config.audience ?? []);
   const queryClient = config.queryClient ?? createAuthQueryClient();
   const doFetch = config.fetch ?? fetch;
   let jwks = config.jwks;
@@ -3323,24 +3337,31 @@ var createAccessTokenVerifier = (config) => {
     if (audiences.length === 0) {
       throw new AuthenticationError("This API accepts no JWT access tokens", ACCESS_TOKEN_ERROR.invalidAudience);
     }
+    let typ;
+    try {
+      ({ typ } = decodeProtectedHeader(token));
+    } catch {
+      throw new AuthenticationError("Access token is malformed", ACCESS_TOKEN_ERROR.invalidToken);
+    }
+    if (!isAccessTokenType(typ)) {
+      throw new AuthenticationError(`Unexpected token type ${typ}`, ACCESS_TOKEN_ERROR.invalidToken);
+    }
     let payload;
     try {
-      const { typ } = decodeProtectedHeader(token);
-      if (typ !== undefined && !/^(at\+)?jwt$/i.test(typ)) {
-        throw new Error(`Unexpected token type ${typ}`);
-      }
       ({ payload } = await jwtVerify(token, getJwks(), { issuer }));
-    } catch {
+    } catch (err) {
+      if (!isTokenFault(err)) {
+        throw new AuthenticationError("Identity provider signing keys are unavailable", ACCESS_TOKEN_ERROR.userinfoUnavailable);
+      }
       throw new AuthenticationError("Access token signature, issuer or expiry is invalid", ACCESS_TOKEN_ERROR.invalidToken);
     }
     if (!payload.sub) {
       throw new AuthenticationError("Missing required 'sub' claim", ACCESS_TOKEN_ERROR.invalidToken);
     }
-    const tokenAudiences = (Array.isArray(payload.aud) ? payload.aud : [payload.aud]).filter((value) => typeof value === "string").map(normalize);
-    if (!tokenAudiences.some((value) => audiences.includes(value))) {
+    if (!hasAcceptedAudience(payload, audiences)) {
       throw new AuthenticationError("Access token audience is not accepted by this API", ACCESS_TOKEN_ERROR.invalidAudience);
     }
-    if (typeof payload.scope !== "string") {
+    if (!hasScopeClaim(payload)) {
       throw new AuthenticationError("Token is not an access token", ACCESS_TOKEN_ERROR.notAccessToken);
     }
     return payload;

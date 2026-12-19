@@ -55,4 +55,4 @@ async function verifyAccessToken(
 }
 
 export type { VerifyAccessTokenConfig };
-export { verifyAccessToken };
+export { getJWKS, verifyAccessToken };

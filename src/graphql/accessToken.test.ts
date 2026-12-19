@@ -215,6 +215,50 @@ describe("createAccessTokenVerifier", () => {
     await expectCode(verifier.verify(forged), ACCESS_TOKEN_ERROR.invalidToken);
   });
 
+  it("reports an unreadable key set as an outage, not a bad token", async () => {
+    const userinfo = fakeUserinfo(() => ok());
+    const failingJwks = (async () => {
+      throw Object.assign(new Error("JWKS timeout"), {
+        code: "ERR_JWKS_TIMEOUT",
+      });
+    }) as unknown as JWTVerifyGetKey;
+    const verifier = createAccessTokenVerifier({
+      authBaseUrl: ISSUER,
+      audience: RESOURCE,
+      jwks: failingJwks,
+      fetch: userinfo.fetchFn,
+    });
+
+    const err = await verifier.verify(await accessToken()).catch((e) => e);
+
+    expect(err).toBeInstanceOf(AuthenticationError);
+    expect(err.code).toBe(ACCESS_TOKEN_ERROR.userinfoUnavailable);
+  });
+
+  it("accepts an RFC 9068 at+jwt token type", async () => {
+    const verifier = createAccessTokenVerifier({
+      authBaseUrl: ISSUER,
+      audience: RESOURCE,
+      jwks,
+      fetch: fakeUserinfo(() => ok()).fetchFn,
+    });
+
+    const { claims } = await verifier.verify(
+      await sign(
+        {
+          iss: ISSUER,
+          sub: "user-1",
+          aud: RESOURCE,
+          azp: CLIENT_ID,
+          scope: "openid",
+        },
+        { typ: "application/at+jwt" },
+      ),
+    );
+
+    expect(claims.sub).toBe("user-1");
+  });
+
   it("refuses a JWT with a non-access token type", async () => {
     const verifier = createAccessTokenVerifier({
       authBaseUrl: ISSUER,

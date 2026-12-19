@@ -8,6 +8,8 @@ export {
 } from "./apiKey";
 export {
   ACCESS_TOKEN_ERROR,
+  ACCESS_TOKEN_REFUSAL,
+  AccessTokenRefusedError,
   AuthenticationError,
   GatekeeperOrgClient,
   GatekeeperOrgError,
@@ -145,6 +147,7 @@ export type {
   NoopApiKeyProviderConfig,
 } from "./apiKey";
 export type {
+  AccessTokenRefusal,
   AccessTokenVerifier,
   AccessTokenVerifierConfig,
   AuthCache,
@@ -158,10 +161,13 @@ export type {
   GatekeeperOrganization,
   GetAuthConfig,
   GetAuthSession,
+  IntrospectionClient,
   OidcClient,
   OidcClientConfig,
   OidcDiscovery,
   OmniOAuthConfig,
+  OpaqueTokenIntrospection,
+  OpaqueTokenRule,
   OrganizationClaim,
   OrganizationHydrator,
   OrganizationHydratorConfig,

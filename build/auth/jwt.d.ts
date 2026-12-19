@@ -1,3 +1,4 @@
+import { createRemoteJWKSet } from "jose";
 import type { UserInfoClaims } from "./types";
 type VerifyAccessTokenConfig = {
     /** Base URL of the auth service (for JWKS endpoint) */
@@ -5,6 +6,11 @@ type VerifyAccessTokenConfig = {
     /** Expected issuer claim (defaults to authBaseUrl) */
     issuer?: string;
 };
+/**
+ * Get or create a JWKS instance for the given auth base URL.
+ * jose handles internal JWKS caching and rotation.
+ */
+declare function getJWKS(authBaseUrl: string): ReturnType<typeof createRemoteJWKSet>;
 /**
  * Verify a JWT access token using JWKS.
  * Fetches the signing key from the auth service's JWKS endpoint.
@@ -17,4 +23,4 @@ type VerifyAccessTokenConfig = {
  */
 declare function verifyAccessToken(token: string, config: VerifyAccessTokenConfig): Promise<UserInfoClaims>;
 export type { VerifyAccessTokenConfig };
-export { verifyAccessToken };
+export { getJWKS, verifyAccessToken };
