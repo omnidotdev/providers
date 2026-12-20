@@ -1,3 +1,4 @@
+import type { ContentCheckRefusal } from "../content-check";
 import type { AttachedImage } from "./types";
 type ImageVerdict = "allow" | "block" | "review";
 export interface ImageScreeningResult {
@@ -29,12 +30,7 @@ export declare const isSeeLessConfigured: (config: SeeLessConfig) => boolean;
 export declare const checkImage: (bytes: Uint8Array, mimeType: string, config: SeeLessConfig) => Promise<ImageScreeningResult>;
 export type ImagesScreening = {
     ok: true;
-} | {
-    ok: false;
-    status: number;
-    code: string;
-    error: string;
-};
+} | ContentCheckRefusal;
 export interface ScreenImagesOptions {
     /** See Less URL and key */
     config: SeeLessConfig;

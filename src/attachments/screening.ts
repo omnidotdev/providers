@@ -1,3 +1,10 @@
+import {
+  CONTENT_REFUSED,
+  SCREENING_UNAVAILABLE,
+  contentCheckRefusal,
+} from "../content-check";
+
+import type { ContentCheckRefusal } from "../content-check";
 import type { AttachedImage } from "./types";
 
 /**
@@ -123,25 +130,19 @@ export const checkImage = async (
   return UNAVAILABLE;
 };
 
-export type ImagesScreening =
-  | { ok: true }
-  | { ok: false; status: number; code: string; error: string };
+export type ImagesScreening = { ok: true } | ContentCheckRefusal;
 
-const REFUSED = {
-  ok: false,
-  status: 422,
-  code: "image_refused",
-  error:
-    "One of the attached images can't be used. Remove it and try again. Nothing was charged.",
-} as const;
+// Shared content check copy (@omnidotdev/providers/content-check): a refusal
+// and an unavailable check never read alike
+const REFUSED = contentCheckRefusal(CONTENT_REFUSED, {
+  kind: "attached-image",
+  nothingCharged: true,
+});
 
-const UNAVAILABLE_REFUSAL = {
-  ok: false,
-  status: 503,
-  code: "image_check_unavailable",
-  error:
-    "Attached images can't be checked right now. Try again in a moment, or send without them. Nothing was charged.",
-} as const;
+const UNAVAILABLE_REFUSAL = contentCheckRefusal(SCREENING_UNAVAILABLE, {
+  kind: "attached-image",
+  nothingCharged: true,
+});
 
 export interface ScreenImagesOptions {
   /** See Less URL and key */

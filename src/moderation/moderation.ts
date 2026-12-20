@@ -12,6 +12,10 @@
  * `failClosed: true`, which treats any such failure as flagged. Either way the
  * result carries `unavailable: true`, so a caller can tell "try again" (an
  * outage) apart from "this content is not allowed" (a real flag).
+ *
+ * Tell people what happened with the shared content check copy
+ * (`@omnidotdev/providers/content-check`): `content_refused` for a flag,
+ * `screening_unavailable` for an outage, never the provider's name.
  */
 
 /** Outcome of a moderation check. */
