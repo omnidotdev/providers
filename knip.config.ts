@@ -7,6 +7,9 @@ export default {
     // test/auth/support, which knip does not trace for dependency usage (it
     // analyzes .test files, not their non-test helper modules)
     "better-auth",
+    // test-only: the in-memory Postgres server under test/graphql/support runs
+    // as a spawned process, so knip never sees it imported
+    "@electric-sql/pglite-socket",
     "@openfeature/server-sdk",
     "@envelop/types",
     "@escape.tech/graphql-armor",

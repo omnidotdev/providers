@@ -9,7 +9,7 @@ const PrimaryKeyMutationsOnlyPlugin: GraphileConfig.Plugin = {
   gather: {
     hooks: {
       pgIntrospection_introspection(
-        _info: Record<string, unknown>,
+        _info: unknown,
         event: {
           introspection: {
             constraints: Array<{

@@ -13,6 +13,10 @@ export {
   isIntrospectionQuery,
   validateClaims,
 } from "./authentication";
+export {
+  NoRelationFiltersPlugin,
+  createNoRelationFiltersPlugin,
+} from "./noRelationFilters";
 export { createObserverPlugin } from "./observer";
 export { createOrganizationsPlugin } from "./organizations";
 export { PrimaryKeyMutationsOnlyPlugin } from "./primaryKeyMutationsOnly";
@@ -29,6 +33,7 @@ export type {
   VerifiedAccessToken,
 } from "./accessToken";
 export type { ArmorConfig } from "./armor";
+export type { NoRelationFiltersPluginConfig } from "./noRelationFilters";
 export type { IdentityProviderIdType, ObserverField } from "./observer";
 export type { OrganizationsPluginConfig } from "./organizations";
 export type { CostOptions, QueryLimitsConfig } from "./queryLimits";

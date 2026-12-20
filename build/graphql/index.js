@@ -4816,6 +4816,46 @@ var createArmorPlugins = (config) => {
     createQueryLimitsPlugin(config)
   ];
 };
+// src/graphql/noRelationFilters.ts
+var relationKey = (relation, build) => {
+  const registry = build.input.pgRegistry;
+  const codec = relation.localCodec;
+  const relations = registry.pgRelations[codec.name] ?? {};
+  const relationName = Object.keys(relations).find((name) => relations[name] === relation);
+  if (!relationName)
+    return null;
+  const details = { registry, codec, relationName };
+  const { inflection } = build;
+  const field = !relation.isReferencee ? inflection.singleRelation(details) : relation.isUnique ? inflection.singleRelationBackwards(details) : inflection._manyRelation(details);
+  return `${inflection.tableType(codec)}.${field}`;
+};
+var createNoRelationFiltersPlugin = ({
+  whitelist = {}
+} = {}) => {
+  const keep = new Set(Object.keys(whitelist));
+  return {
+    name: "NoRelationFiltersPlugin",
+    version: "1.0.0",
+    schema: {
+      entityBehavior: {
+        pgCodecRelation: {
+          override: {
+            provides: ["NoRelationFiltersPlugin"],
+            callback: (behavior, relation, build) => {
+              if (keep.size) {
+                const key = relationKey(relation, build);
+                if (key && keep.has(key))
+                  return behavior;
+              }
+              return [behavior, "-filterBy"];
+            }
+          }
+        }
+      }
+    }
+  };
+};
+var NoRelationFiltersPlugin = createNoRelationFiltersPlugin();
 // src/graphql/observer.ts
 import { EXPORTABLE } from "graphile-export/helpers";
 import { context, lambda } from "postgraphile/grafast";
@@ -4917,12 +4957,14 @@ export {
   ACCESS_TOKEN_ERROR,
   AuthenticationError,
   DEFAULT_MAX_PAGE_SIZE,
+  NoRelationFiltersPlugin,
   PrimaryKeyMutationsOnlyPlugin,
   computeQueryCost,
   createAccessTokenVerifier,
   createArmorPlugins,
   createAuthQueryClient,
   createGetOrganizationClaimsFromCache,
+  createNoRelationFiltersPlugin,
   createObserverPlugin,
   createOrganizationsPlugin,
   createQueryLimitsPlugin,
