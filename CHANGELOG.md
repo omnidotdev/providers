@@ -1,5 +1,13 @@
 # @omnidotdev/providers
 
+## 0.39.0
+
+### Minor Changes
+
+- [#221](https://github.com/omnidotdev/providers/pull/221) [`ac27e77`](https://github.com/omnidotdev/providers/commit/ac27e7717ea2bf0575e28978a0b1075f37976b3c) Thanks [@coopbri](https://github.com/coopbri)! - Add `NoRelationFiltersPlugin` and `createNoRelationFiltersPlugin` to `@omnidotdev/providers/graphql` to turn off GraphQL filters on related rows, with an optional whitelist, and `assertNoUnlistedRelationFilters` to `@omnidotdev/providers/graphql-surface` to fail tests when a schema exposes one that is not whitelisted. Relation filters skip an API's row scoping, so they could reveal rows a caller cannot otherwise read.
+
+- [#224](https://github.com/omnidotdev/providers/pull/224) [`26a162b`](https://github.com/omnidotdev/providers/commit/26a162b1d7e34010270f33d7fcbb1cce774bade1) Thanks [@coopbri](https://github.com/coopbri)! - `createQueryLimitsPlugin` now refuses a GraphQL document over 1000 tokens while it is parsed, configurable with `maxTokens` and turned off with `maxTokens: false`. This stops an oversized document from tying up the server during validation, and `createArmorPlugins` now applies the same limit once instead of graphql-armor's own.
+
 ## 0.38.1
 
 ### Patch Changes
