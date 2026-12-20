@@ -75,4 +75,5 @@ export declare const findGeneratedCrudMutations: (schema: GraphQLSchema) => stri
  * tenant's rows.
  */
 export declare const findTableReadFields: (schema: GraphQLSchema) => string[];
-export {};
+export { assertNoUnlistedRelationFilters, auditRelationFilters, findRelationFilters, formatRelationFilterViolations, } from "./relationFilters";
+export type { RelationFilterEdge, RelationFilterViolation, RelationFilterWhitelist, } from "./relationFilters";

@@ -200,3 +200,16 @@ export const findTableReadFields = (schema: GraphQLSchema): string[] =>
     })
     .map((field) => field.name)
     .sort();
+
+export {
+  assertNoUnlistedRelationFilters,
+  auditRelationFilters,
+  findRelationFilters,
+  formatRelationFilterViolations,
+} from "./relationFilters";
+
+export type {
+  RelationFilterEdge,
+  RelationFilterViolation,
+  RelationFilterWhitelist,
+} from "./relationFilters";
