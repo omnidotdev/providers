@@ -5,7 +5,7 @@ export { NoRelationFiltersPlugin, createNoRelationFiltersPlugin, } from "./noRel
 export { createObserverPlugin } from "./observer";
 export { createOrganizationsPlugin } from "./organizations";
 export { PrimaryKeyMutationsOnlyPlugin } from "./primaryKeyMutationsOnly";
-export { DEFAULT_MAX_PAGE_SIZE, computeQueryCost, createQueryLimitsPlugin, } from "./queryLimits";
+export { DEFAULT_MAX_PAGE_SIZE, DEFAULT_MAX_TOKENS, computeQueryCost, createQueryLimitsPlugin, } from "./queryLimits";
 export type { AccessTokenMode, AccessTokenVerifier, AccessTokenVerifierConfig, VerifiedAccessToken, } from "./accessToken";
 export type { ArmorConfig } from "./armor";
 export type { NoRelationFiltersPluginConfig } from "./noRelationFilters";

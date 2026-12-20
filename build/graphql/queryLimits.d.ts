@@ -14,9 +14,24 @@ declare const DEFAULT_MAX_PAGE_SIZE = 100;
  * limit lets every query through, so fall back to this instead
  */
 declare const DEFAULT_MAX_COST = 1000;
+/**
+ * Most lexical tokens a GraphQL document may hold, applied as it is parsed.
+ * GraphQL validation runs before any other check and is quadratic in the
+ * fields one selection set repeats, so an unbounded document is the cheapest
+ * way to stall a server: a 59 KB run of one repeated field cost about 30 s of
+ * CPU. The fleet's largest operation (with its fragments) is about 300
+ * tokens, and graphql-armor's own token limit defaults to 1000 too
+ */
+declare const DEFAULT_MAX_TOKENS = 1000;
 type QueryLimitsConfig = {
     /** Most a single operation may cost, see `computeQueryCost` */
     maxCost: number;
+    /**
+     * Most lexical tokens a document may hold; a larger one fails to parse.
+     * Defaults to `DEFAULT_MAX_TOKENS` (1000). `false` turns the limit off, for
+     * an API that applies its own
+     */
+    maxTokens?: number | false;
     /**
      * Largest `first`/`last` a paginated field accepts; larger values are
      * refused. Defaults to `DEFAULT_MAX_PAGE_SIZE` (100)
@@ -65,15 +80,17 @@ type CostOptions = {
  */
 declare const computeQueryCost: (document: DocumentNode, options?: CostOptions) => number | null;
 /**
- * Create the query limits plugin: it refuses a `first`/`last` over the max
- * page size, gives every paginated field queried with neither the default
- * page size, and refuses an operation whose cost (`computeQueryCost`, list
- * sizes read from the request's variables) is over `maxCost`. It runs at
- * execution, where variables are known, so a `first` passed as a variable is
- * held to the same limits as one written inline
- * @param config - Cost limit and page size settings
+ * Create the query limits plugin: it refuses a document over `maxTokens` as it
+ * is parsed (before validation, whose cost grows with the document), refuses
+ * a `first`/`last` over the max page size, gives every paginated field queried
+ * with neither the default page size, and refuses an operation whose cost
+ * (`computeQueryCost`, list sizes read from the request's variables) is over
+ * `maxCost`. Page sizes and cost are checked at execution, where variables are
+ * known, so a `first` passed as a variable is held to the same limits as one
+ * written inline
+ * @param config - Token, cost and page size settings
  * @returns Envelop plugin
  */
 declare const createQueryLimitsPlugin: (config: QueryLimitsConfig) => Plugin;
 export type { CostOptions, QueryLimitsConfig };
-export { DEFAULT_MAX_COST, DEFAULT_MAX_PAGE_SIZE, computeQueryCost, createQueryLimitsPlugin, };
+export { DEFAULT_MAX_COST, DEFAULT_MAX_PAGE_SIZE, DEFAULT_MAX_TOKENS, computeQueryCost, createQueryLimitsPlugin, };

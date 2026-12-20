@@ -16,6 +16,11 @@ type ArmorConfig = {
   maxPageSize?: number;
   /** Page size for a paginated field given neither (default `maxPageSize`) */
   defaultPageSize?: number;
+  /**
+   * Most lexical tokens a document may hold (default 1000), enforced by the
+   * query limits plugin; `false` turns it off
+   */
+  maxTokens?: number | false;
 };
 
 /**
@@ -42,6 +47,10 @@ const createArmorPlugins = (config: ArmorConfig) => {
     },
     // priced by the query limits plugin instead, which reads variables
     costLimit: {
+      enabled: false,
+    },
+    // enforced by the query limits plugin instead, so it is applied once
+    maxTokens: {
       enabled: false,
     },
   });

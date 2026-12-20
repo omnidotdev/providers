@@ -2,6 +2,7 @@
 import { GraphQLError, Kind, visit } from "graphql";
 var DEFAULT_MAX_PAGE_SIZE = 100;
 var DEFAULT_MAX_COST = 1000;
+var DEFAULT_MAX_TOKENS = 1000;
 var ROWLESS_CONNECTION_FIELDS = new Set([
   "totalCount",
   "pageInfo",
@@ -13,6 +14,16 @@ var resolveMaxCost = (maxCost) => {
     return maxCost;
   console.warn(`GraphQL maxCost ${maxCost} is not a positive number, using the default query cost limit of ${DEFAULT_MAX_COST}`);
   return DEFAULT_MAX_COST;
+};
+var resolveMaxTokens = (maxTokens) => {
+  if (maxTokens === false)
+    return null;
+  if (maxTokens === undefined)
+    return DEFAULT_MAX_TOKENS;
+  if (Number.isInteger(maxTokens) && maxTokens > 0)
+    return maxTokens;
+  console.warn(`GraphQL maxTokens ${maxTokens} is not a positive integer, using the default token limit of ${DEFAULT_MAX_TOKENS}`);
+  return DEFAULT_MAX_TOKENS;
 };
 var resolvePageSizes = (config) => {
   const maxPageSize = positiveInt(config.maxPageSize, DEFAULT_MAX_PAGE_SIZE);
@@ -280,6 +291,7 @@ var withDefaultPageSize = (document, fields, pageSize) => visit(document, {
 });
 var createQueryLimitsPlugin = (config) => {
   const maxCost = resolveMaxCost(config.maxCost);
+  const maxTokens = resolveMaxTokens(config.maxTokens);
   const { maxPageSize, defaultPageSize } = resolvePageSizes(config);
   const planFor = createPlanner();
   const enforce = (args) => {
@@ -355,6 +367,14 @@ var createQueryLimitsPlugin = (config) => {
     return { document: rewritten };
   };
   return {
+    onParse({ parseFn, setParseFn }) {
+      if (maxTokens === null)
+        return;
+      setParseFn((source, options) => parseFn(source, {
+        ...options,
+        maxTokens: Math.min(options?.maxTokens ?? maxTokens, maxTokens)
+      }));
+    },
     onExecute({ args, setResultAndStopExecution }) {
       const result = enforce(args);
       if (result.errors)
@@ -373,6 +393,7 @@ var createQueryLimitsPlugin = (config) => {
 };
 export {
   DEFAULT_MAX_PAGE_SIZE,
+  DEFAULT_MAX_TOKENS,
   computeQueryCost,
   createQueryLimitsPlugin
 };

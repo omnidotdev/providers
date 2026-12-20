@@ -22,6 +22,7 @@ export { createOrganizationsPlugin } from "./organizations";
 export { PrimaryKeyMutationsOnlyPlugin } from "./primaryKeyMutationsOnly";
 export {
   DEFAULT_MAX_PAGE_SIZE,
+  DEFAULT_MAX_TOKENS,
   computeQueryCost,
   createQueryLimitsPlugin,
 } from "./queryLimits";
