@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.38.1
+
+### Patch Changes
+
+- [#220](https://github.com/omnidotdev/providers/pull/220) [`bed37b7`](https://github.com/omnidotdev/providers/commit/bed37b73ac4f2377a426eeba62d45c3af28a3604) Thanks [@coopbri](https://github.com/coopbri)! - The GraphQL query cost limit now prices each fragment once, so checking a request's cost stays fast however often its fragments are spread.
+
 ## 0.38.0
 
 ### Minor Changes
