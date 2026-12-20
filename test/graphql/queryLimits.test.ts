@@ -6,6 +6,7 @@ import * as GraphQLJS from "graphql";
 import { createArmorPlugins } from "../../src/graphql/armor";
 import {
   DEFAULT_MAX_PAGE_SIZE,
+  DEFAULT_MAX_TOKENS,
   computeQueryCost,
   createQueryLimitsPlugin,
 } from "../../src/graphql/queryLimits";
@@ -530,5 +531,123 @@ describe("createArmorPlugins", () => {
     );
 
     expect(result.errors?.[0]?.extensions?.code).toBe("PAGE_SIZE_LIMIT");
+  });
+});
+
+describe("createQueryLimitsPlugin token limit", () => {
+  /** Parse a query through Envelop with the given plugins */
+  const parseWith = (
+    plugins: Plugin[],
+    query: string,
+    options?: { maxTokens?: number },
+  ) => {
+    const getEnveloped = envelop({
+      plugins: [useEngine(GraphQLJS), useSchema(schema), ...plugins],
+    });
+    const { parse: parseQuery } = getEnveloped();
+
+    try {
+      parseQuery(query, options);
+      return null;
+    } catch (err) {
+      return err as Error;
+    }
+  };
+
+  /** One field repeated until the document has about `tokens` tokens */
+  const repeated = (tokens: number) =>
+    `{ item { ${Array.from({ length: tokens - 5 }, () => "id").join(" ")} } }`;
+
+  it("refuses a document over the default limit as it is parsed", () => {
+    const plugin = createQueryLimitsPlugin({ maxCost: 1000 });
+
+    expect(parseWith([plugin], repeated(DEFAULT_MAX_TOKENS))).toBeNull();
+    expect(
+      parseWith([plugin], repeated(DEFAULT_MAX_TOKENS + 1))?.message,
+    ).toContain(`${DEFAULT_MAX_TOKENS} tokens`);
+  });
+
+  it("refuses a large run of one repeated field at once", async () => {
+    // Before the limit, validating this cost about 30 s of CPU at 59 KB
+    const query = `{ item { ${Array.from({ length: 20_000 }, () => "id").join(" ")} } }`;
+    expect(query.length).toBeGreaterThan(59_000);
+    const plugin = createQueryLimitsPlugin({ maxCost: 1000 });
+
+    const started = performance.now();
+    const result = await runValidated([plugin], query).catch(
+      (err: Error) => err,
+    );
+    const elapsed = performance.now() - started;
+
+    expect(result).toBeInstanceOf(Error);
+    expect((result as Error).message).toContain("tokens");
+    expect(elapsed).toBeLessThan(200);
+  });
+
+  it("validates the largest document under the limit quickly", async () => {
+    const plugin = createQueryLimitsPlugin({ maxCost: 1_000_000 });
+
+    const started = performance.now();
+    const result = await runValidated([plugin], repeated(DEFAULT_MAX_TOKENS));
+
+    expect(result.errors).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("takes a lower or higher limit", () => {
+    expect(
+      parseWith(
+        [createQueryLimitsPlugin({ maxCost: 1000, maxTokens: 50 })],
+        repeated(51),
+      )?.message,
+    ).toContain("50 tokens");
+    expect(
+      parseWith(
+        [createQueryLimitsPlugin({ maxCost: 1000, maxTokens: 3000 })],
+        repeated(2000),
+      ),
+    ).toBeNull();
+  });
+
+  it("turns off with `maxTokens: false`", () => {
+    expect(
+      parseWith(
+        [createQueryLimitsPlugin({ maxCost: 1000, maxTokens: false })],
+        repeated(5000),
+      ),
+    ).toBeNull();
+  });
+
+  it("falls back to the default for a malformed limit", () => {
+    for (const maxTokens of [Number.NaN, 0, -5, 2.5]) {
+      const plugin = createQueryLimitsPlugin({ maxCost: 1000, maxTokens });
+
+      expect(parseWith([plugin], repeated(DEFAULT_MAX_TOKENS))).toBeNull();
+      expect(
+        parseWith([plugin], repeated(DEFAULT_MAX_TOKENS + 1)),
+      ).toBeInstanceOf(Error);
+    }
+  });
+
+  it("keeps a lower limit the caller already asks for", () => {
+    const plugin = createQueryLimitsPlugin({ maxCost: 1000 });
+
+    expect(
+      parseWith([plugin], repeated(20), { maxTokens: 10 })?.message,
+    ).toContain("10 tokens");
+  });
+
+  it("is applied once under createArmorPlugins, at the configured limit", () => {
+    // graphql-armor's own token limit (1000) is off, so a higher limit holds
+    // and an over-limit document is refused by this plugin's parse
+    const raised = createArmorPlugins({ maxCost: 1000, maxTokens: 3000 });
+    expect(parseWith(raised, repeated(2000))).toBeNull();
+
+    const error = parseWith(
+      createArmorPlugins({ maxCost: 1000 }),
+      repeated(DEFAULT_MAX_TOKENS + 1),
+    );
+    expect(error?.message).toContain(`${DEFAULT_MAX_TOKENS} tokens`);
+    expect(error?.message).not.toContain("Token limit of");
   });
 });
