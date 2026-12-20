@@ -53,6 +53,11 @@ export interface ContentCheckCopy {
   charge?: string;
   /** The address to write to when the refusal seems wrong (refusals only) */
   supportEmail?: string;
+  /**
+   * The support line up to the address, "If you think this is a mistake,
+   * contact", for a UI that links the address (refusals only)
+   */
+  supportLead?: string;
   /** The support line, ending in {@link CONTENT_SUPPORT_EMAIL} (refusals only) */
   supportLine?: string;
   /** Everything above as one plain-text message, e.g. for an API error body */
@@ -131,6 +136,7 @@ export const contentCheckCopy = (
     nextStep,
     ...(charge && { charge }),
     supportEmail: CONTENT_SUPPORT_EMAIL,
+    supportLead: SUPPORT_LINE_LEAD,
     supportLine,
     message: [summary, nextStep, charge, supportLine].filter(Boolean).join(" "),
   };

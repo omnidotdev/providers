@@ -56,6 +56,7 @@ var contentCheckCopy = (code, options = {}) => {
     nextStep,
     ...charge && { charge },
     supportEmail: CONTENT_SUPPORT_EMAIL,
+    supportLead: SUPPORT_LINE_LEAD,
     supportLine,
     message: [summary, nextStep, charge, supportLine].filter(Boolean).join(" ")
   };

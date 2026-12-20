@@ -51,6 +51,7 @@ describe("content check copy", () => {
     expect(copy.summary).toBe("This image didn't pass Omni's content check.");
     expect(copy.nextStep).toBe("Try a different image.");
     expect(copy.supportEmail).toBe("support@omni.dev");
+    expect(copy.supportLine).toBe(`${copy.supportLead} ${copy.supportEmail}.`);
     expect(copy.message).toBe(
       "This image didn't pass Omni's content check. Try a different image. If you think this is a mistake, contact support@omni.dev.",
     );
@@ -87,6 +88,7 @@ describe("content check copy", () => {
       "This image couldn't be checked right now. Try again in a moment.",
     );
     expect(copy.supportEmail).toBeUndefined();
+    expect(copy.supportLead).toBeUndefined();
     expect(copy.message).not.toContain("didn't pass");
 
     expect(
