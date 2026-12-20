@@ -396,13 +396,13 @@ describe("prepareAttachments", () => {
         { images: [image] },
         { seeLess: seeLess("review"), production: true },
       ),
-    ).toMatchObject({ ok: false, status: 422, code: "image_refused" });
+    ).toMatchObject({ ok: false, status: 422, code: "content_refused" });
     expect(
       await prepareAttachments(
         { images: [image] },
         { seeLess: { url: undefined, apiKey: undefined }, production: true },
       ),
-    ).toMatchObject({ ok: false, status: 503 });
+    ).toMatchObject({ ok: false, status: 503, code: "screening_unavailable" });
     expect(
       await prepareAttachments(
         { files: [{ mediaType: "text/plain", name: "a", data: PNG }] },

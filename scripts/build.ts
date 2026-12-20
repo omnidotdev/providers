@@ -151,6 +151,13 @@ const entries = [
     external: [] as string[],
   },
   {
+    entrypoint: "./src/content-check/index.ts",
+    outdir: "./build/content-check",
+    // Content check refusal codes and messages; dependency-free, safe in both browser and server consumers
+    target: "browser" as const,
+    external: [] as string[],
+  },
+  {
     entrypoint: "./src/copy/index.ts",
     outdir: "./build/copy",
     // Pure `Intl` helpers for user-facing copy; safe in both browser and server consumers

@@ -125,10 +125,12 @@ describe("screenImages", () => {
       expect(screening).toMatchObject({
         ok: false,
         status: 422,
-        code: "image_refused",
+        code: "content_refused",
       });
       if (!screening.ok) {
-        expect(screening.error).toContain("Nothing was charged");
+        expect(screening.error).toBe(
+          "One of the attached images didn't pass Omni's content check. Remove it and try a different one. Nothing was charged. If you think this is a mistake, contact support@omni.dev.",
+        );
         expect(screening.error).not.toMatch(/see less|moderat|verdict|nsfw/i);
       }
     }
@@ -142,7 +144,9 @@ describe("screenImages", () => {
     ).toMatchObject({
       ok: false,
       status: 503,
-      code: "image_check_unavailable",
+      code: "screening_unavailable",
+      error:
+        "The attached images couldn't be checked right now. Try again in a moment, or send without them. Nothing was charged.",
     });
     expect(
       await screenImages([IMAGE], { config: unset, production: false }),

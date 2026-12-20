@@ -461,6 +461,79 @@ var imageSize = (bytes, mediaType) => {
   const size = mediaType === "image/png" ? { width: be32(bytes, 16), height: be32(bytes, 20) } : mediaType === "image/gif" ? { width: le16(bytes, 6), height: le16(bytes, 8) } : mediaType === "image/jpeg" ? jpegSize(bytes) : webpSize(bytes);
   return size && size.width > 0 && size.height > 0 ? size : null;
 };
+// src/content-check/contentCheck.ts
+var CONTENT_REFUSED = "content_refused";
+var SCREENING_UNAVAILABLE = "screening_unavailable";
+var CONTENT_SUPPORT_EMAIL = "support@omni.dev";
+var CONTENT_SUPPORT_MAILTO = `mailto:${CONTENT_SUPPORT_EMAIL}`;
+var REFUSED_SUMMARY = {
+  image: "This image didn't pass Omni's content check.",
+  "attached-image": "One of the attached images didn't pass Omni's content check.",
+  video: "This video didn't pass Omni's content check.",
+  text: "This text didn't pass Omni's content check.",
+  content: "This didn't pass Omni's content check."
+};
+var REFUSED_NEXT_STEP = {
+  image: "Try a different image.",
+  "attached-image": "Remove it and try a different one.",
+  video: "Try a different video.",
+  text: "Try different wording.",
+  content: "Try something different."
+};
+var UNAVAILABLE_SUMMARY = {
+  image: "This image couldn't be checked right now.",
+  "attached-image": "The attached images couldn't be checked right now.",
+  video: "This video couldn't be checked right now.",
+  text: "This text couldn't be checked right now.",
+  content: "This couldn't be checked right now."
+};
+var UNAVAILABLE_NEXT_STEP = {
+  image: "Try again in a moment.",
+  "attached-image": "Try again in a moment, or send without them.",
+  video: "Try again in a moment.",
+  text: "Try again in a moment.",
+  content: "Try again in a moment."
+};
+var SUPPORT_LINE_LEAD = "If you think this is a mistake, contact";
+var NOTHING_CHARGED = "Nothing was charged.";
+var contentCheckCopy = (code, options = {}) => {
+  const kind = options.kind ?? "content";
+  const charge = options.nothingCharged ? NOTHING_CHARGED : undefined;
+  if (code === SCREENING_UNAVAILABLE) {
+    const summary = UNAVAILABLE_SUMMARY[kind];
+    const nextStep = UNAVAILABLE_NEXT_STEP[kind];
+    return {
+      code,
+      summary,
+      nextStep,
+      ...charge && { charge },
+      message: [summary, nextStep, charge].filter(Boolean).join(" ")
+    };
+  }
+  const summary = REFUSED_SUMMARY[kind];
+  const nextStep = REFUSED_NEXT_STEP[kind];
+  const supportLine = `${SUPPORT_LINE_LEAD} ${CONTENT_SUPPORT_EMAIL}.`;
+  return {
+    code: CONTENT_REFUSED,
+    summary,
+    nextStep,
+    ...charge && { charge },
+    supportEmail: CONTENT_SUPPORT_EMAIL,
+    supportLine,
+    message: [summary, nextStep, charge, supportLine].filter(Boolean).join(" ")
+  };
+};
+var contentCheckMessage = (code, options) => contentCheckCopy(code, options).message;
+var CONTENT_CHECK_STATUS = {
+  [CONTENT_REFUSED]: 422,
+  [SCREENING_UNAVAILABLE]: 503
+};
+var contentCheckRefusal = (code, options) => ({
+  ok: false,
+  status: CONTENT_CHECK_STATUS[code],
+  code,
+  error: contentCheckMessage(code, options)
+});
 // src/attachments/screening.ts
 var ATTEMPT_TIMEOUT_MS = 20000;
 var ATTEMPTS = 2;
@@ -514,18 +587,14 @@ var checkImage = async (bytes, mimeType, config) => {
   }
   return UNAVAILABLE;
 };
-var REFUSED = {
-  ok: false,
-  status: 422,
-  code: "image_refused",
-  error: "One of the attached images can't be used. Remove it and try again. Nothing was charged."
-};
-var UNAVAILABLE_REFUSAL = {
-  ok: false,
-  status: 503,
-  code: "image_check_unavailable",
-  error: "Attached images can't be checked right now. Try again in a moment, or send without them. Nothing was charged."
-};
+var REFUSED = contentCheckRefusal(CONTENT_REFUSED, {
+  kind: "attached-image",
+  nothingCharged: true
+});
+var UNAVAILABLE_REFUSAL = contentCheckRefusal(SCREENING_UNAVAILABLE, {
+  kind: "attached-image",
+  nothingCharged: true
+});
 var screenImages = async (images, options) => {
   if (!images.length)
     return { ok: true };
