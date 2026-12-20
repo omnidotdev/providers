@@ -4451,6 +4451,41 @@ var selectOperation = (document, operationName) => {
   return operations.length === 1 ? operations[0] : undefined;
 };
 var fragmentsOf = (document) => new Map(document.definitions.filter((d) => d.kind === Kind5.FRAGMENT_DEFINITION).map((d) => [d.name.value, d]));
+var spreadsOf = (selectionSet) => {
+  const names = new Set;
+  const collect = (set) => {
+    for (const selection of set.selections) {
+      if (selection.kind === Kind5.FRAGMENT_SPREAD)
+        names.add(selection.name.value);
+      else if (selection.selectionSet)
+        collect(selection.selectionSet);
+    }
+  };
+  collect(selectionSet);
+  return names;
+};
+var hasFragmentCycle = (fragments) => {
+  const state = new Map;
+  const cyclesFrom = (name) => {
+    const seen = state.get(name);
+    if (seen)
+      return seen === "open";
+    const fragment = fragments.get(name);
+    if (!fragment)
+      return false;
+    state.set(name, "open");
+    for (const next of spreadsOf(fragment.selectionSet))
+      if (cyclesFrom(next))
+        return true;
+    state.set(name, "done");
+    return false;
+  };
+  for (const name of fragments.keys())
+    if (cyclesFrom(name))
+      return true;
+  return false;
+};
+var fragmentKey = (name, type) => `${name}\x00${type?.name ?? ""}`;
 var variablesWithDefaults = (operation, variables) => {
   const values = { ...variables };
   for (const definition of operation.variableDefinitions ?? []) {
@@ -4491,26 +4526,31 @@ var rootType = (schema, operation) => {
   return schema.getQueryType() ?? undefined;
 };
 var walkFields = (operation, fragments, schema, onField) => {
-  const walk = (selectionSet, parentType, inFragments) => {
+  const walked = new Set;
+  const walk = (selectionSet, parentType) => {
     for (const selection of selectionSet.selections) {
       if (selection.kind === Kind5.FIELD) {
         const definition = fieldDefinition(parentType, selection.name.value);
         onField({ field: selection, parentType, definition });
         if (selection.selectionSet) {
-          walk(selection.selectionSet, definition ? namedType(definition.type) : undefined, inFragments);
+          walk(selection.selectionSet, definition ? namedType(definition.type) : undefined);
         }
       } else if (selection.kind === Kind5.INLINE_FRAGMENT) {
-        walk(selection.selectionSet, narrowType(schema, selection.typeCondition?.name.value, parentType), inFragments);
+        walk(selection.selectionSet, narrowType(schema, selection.typeCondition?.name.value, parentType));
       } else {
-        const name = selection.name.value;
-        const fragment = fragments.get(name);
-        if (!fragment || inFragments.has(name))
+        const fragment = fragments.get(selection.name.value);
+        if (!fragment)
           continue;
-        walk(fragment.selectionSet, narrowType(schema, fragment.typeCondition.name.value, parentType), new Set(inFragments).add(name));
+        const type = narrowType(schema, fragment.typeCondition.name.value, parentType);
+        const key = fragmentKey(selection.name.value, type);
+        if (walked.has(key))
+          continue;
+        walked.add(key);
+        walk(fragment.selectionSet, type);
       }
     }
   };
-  walk(operation.selectionSet, rootType(schema, operation), new Set);
+  walk(operation.selectionSet, rootType(schema, operation));
 };
 var takesFirst = (definition) => !!definition?.args.some((a) => a.name === "first");
 var isPaginated = ({ field, definition }, hasSchema) => {
@@ -4533,41 +4573,58 @@ var computeQueryCost = (document, options = {}) => {
   const operation = selectOperation(document, options.operationName);
   if (!operation)
     return null;
+  const fragments = fragmentsOf(document);
+  if (hasFragmentCycle(fragments))
+    return Number.POSITIVE_INFINITY;
   const { schema } = options;
   const { maxPageSize, defaultPageSize } = resolvePageSizes(options);
   const objectCost = options.objectCost ?? 2;
   const scalarCost = options.scalarCost ?? 1;
   const depthCostFactor = options.depthCostFactor ?? 1.5;
   const ignoreIntrospection = options.ignoreIntrospection ?? true;
-  const fragments = fragmentsOf(document);
   const variables = variablesWithDefaults(operation, options.variables);
-  const selectionCost = (selectionSet, parentType, inFragments) => {
+  const fragmentCosts = new Map;
+  const fragmentRows = new Map;
+  const selectionCost = (selectionSet, parentType) => {
     let cost = 0;
     for (const selection of selectionSet.selections) {
       if (selection.kind === Kind5.FIELD) {
-        cost += fieldCost(selection, parentType, inFragments);
+        cost += fieldCost(selection, parentType);
       } else if (selection.kind === Kind5.INLINE_FRAGMENT) {
-        cost += selectionCost(selection.selectionSet, narrowType(schema, selection.typeCondition?.name.value, parentType), inFragments);
+        cost += selectionCost(selection.selectionSet, narrowType(schema, selection.typeCondition?.name.value, parentType));
       } else {
-        const name = selection.name.value;
-        const fragment = fragments.get(name);
-        if (!fragment || inFragments.has(name))
+        const fragment = fragments.get(selection.name.value);
+        if (!fragment)
           continue;
-        cost += selectionCost(fragment.selectionSet, narrowType(schema, fragment.typeCondition.name.value, parentType), new Set(inFragments).add(name));
+        const type = narrowType(schema, fragment.typeCondition.name.value, parentType);
+        const key = fragmentKey(selection.name.value, type);
+        let fragmentCost = fragmentCosts.get(key);
+        if (fragmentCost === undefined) {
+          fragmentCost = selectionCost(fragment.selectionSet, type);
+          fragmentCosts.set(key, fragmentCost);
+        }
+        cost += fragmentCost;
       }
     }
     return cost;
   };
-  const readsRows = (selectionSet, inFragments) => selectionSet.selections.some((selection) => {
+  const readsRows = (selectionSet) => selectionSet.selections.some((selection) => {
     if (selection.kind === Kind5.FIELD)
       return !ROWLESS_CONNECTION_FIELDS.has(selection.name.value);
     if (selection.kind === Kind5.INLINE_FRAGMENT)
-      return readsRows(selection.selectionSet, inFragments);
+      return readsRows(selection.selectionSet);
     const name = selection.name.value;
     const fragment = fragments.get(name);
-    return !!fragment && !inFragments.has(name) && readsRows(fragment.selectionSet, new Set(inFragments).add(name));
+    if (!fragment)
+      return false;
+    let rows = fragmentRows.get(name);
+    if (rows === undefined) {
+      rows = readsRows(fragment.selectionSet);
+      fragmentRows.set(name, rows);
+    }
+    return rows;
   });
-  const fieldCost = (field, parentType, inFragments) => {
+  const fieldCost = (field, parentType) => {
     const name = field.name.value;
     if (ignoreIntrospection && (name === "__schema" || name === "__type"))
       return 0;
@@ -4575,10 +4632,10 @@ var computeQueryCost = (document, options = {}) => {
       return scalarCost;
     const definition = fieldDefinition(parentType, name);
     const childType = definition ? namedType(definition.type) : undefined;
-    const rows = isPaginated({ field, parentType, definition }, !!schema) && readsRows(field.selectionSet, inFragments) ? Math.max(pageSizeOf(field, variables, maxPageSize, defaultPageSize), 1) : 1;
-    return (objectCost + depthCostFactor * selectionCost(field.selectionSet, childType, inFragments)) * rows;
+    const rows = isPaginated({ field, parentType, definition }, !!schema) && readsRows(field.selectionSet) ? Math.max(pageSizeOf(field, variables, maxPageSize, defaultPageSize), 1) : 1;
+    return (objectCost + depthCostFactor * selectionCost(field.selectionSet, childType)) * rows;
   };
-  return selectionCost(operation.selectionSet, rootType(schema, operation), new Set);
+  return selectionCost(operation.selectionSet, rootType(schema, operation));
 };
 var REFUSED = { status: 400 };
 var MAX_REWRITES_PER_DOCUMENT = 32;
@@ -4602,9 +4659,10 @@ var createPlanner = () => {
     const operation = selectOperation(document, operationName);
     let plan = null;
     if (operation) {
+      const fragments = fragmentsOf(document);
       const sites = [];
       const seen = new Set;
-      walkFields(operation, fragmentsOf(document), schema, (visit) => {
+      walkFields(operation, fragments, schema, (visit) => {
         const { field, parentType, definition } = visit;
         if (seen.has(field) || !isPaginated(visit, true))
           return;
@@ -4615,7 +4673,12 @@ var createPlanner = () => {
           takesFirst: takesFirst(definition)
         });
       });
-      plan = { operation, sites, rewrites: new Map };
+      plan = {
+        operation,
+        cyclic: hasFragmentCycle(fragments),
+        sites,
+        rewrites: new Map
+      };
     }
     byOperation.set(key, plan);
     return plan;
@@ -4648,6 +4711,15 @@ var createQueryLimitsPlugin = (config) => {
     const plan = planFor(schema, document, operationName);
     if (!plan)
       return { document };
+    if (plan.cyclic) {
+      return {
+        errors: [
+          new GraphQLError8("Fragments must not spread each other in a cycle", {
+            extensions: { code: "GRAPHQL_VALIDATION_FAILED", http: REFUSED }
+          })
+        ]
+      };
+    }
     const variables = variablesWithDefaults(plan.operation, variableValues);
     const errors = [];
     const needDefault = [];
@@ -4685,10 +4757,11 @@ var createQueryLimitsPlugin = (config) => {
       depthCostFactor: config.depthCostFactor,
       ignoreIntrospection: config.ignoreIntrospection
     });
-    if (cost !== null && cost > maxCost) {
+    if (cost !== null && !(cost <= maxCost)) {
+      const found = Number.isFinite(cost) ? Math.ceil(cost) : "more";
       return {
         errors: [
-          new GraphQLError8(`Query Cost limit of ${maxCost} exceeded, found ${Math.ceil(cost)}. Request fewer rows per page (\`first\`) or fewer fields`, {
+          new GraphQLError8(`Query Cost limit of ${maxCost} exceeded, found ${found}. Request fewer rows per page (\`first\`) or fewer fields`, {
             extensions: { code: "QUERY_COST_LIMIT", maxCost, http: REFUSED }
           })
         ]

@@ -125,7 +125,9 @@ const selectOperation = (
   return operations.length === 1 ? operations[0] : undefined;
 };
 
-const fragmentsOf = (document: DocumentNode) =>
+type Fragments = Map<string, FragmentDefinitionNode>;
+
+const fragmentsOf = (document: DocumentNode): Fragments =>
   new Map(
     document.definitions
       .filter(
@@ -133,6 +135,59 @@ const fragmentsOf = (document: DocumentNode) =>
       )
       .map((d) => [d.name.value, d]),
   );
+
+/** Names of the fragments a selection set spreads, at any depth below it */
+const spreadsOf = (selectionSet: SelectionSetNode): Set<string> => {
+  const names = new Set<string>();
+
+  const collect = (set: SelectionSetNode) => {
+    for (const selection of set.selections) {
+      if (selection.kind === Kind.FRAGMENT_SPREAD)
+        names.add(selection.name.value);
+      else if (selection.selectionSet) collect(selection.selectionSet);
+    }
+  };
+
+  collect(selectionSet);
+
+  return names;
+};
+
+/**
+ * Whether any fragment spreads itself, directly or through other fragments.
+ * GraphQL validation refuses such a document, but these limits must not
+ * depend on running after it, so each fragment is checked once here
+ */
+const hasFragmentCycle = (fragments: Fragments): boolean => {
+  const state = new Map<string, "open" | "done">();
+
+  const cyclesFrom = (name: string): boolean => {
+    const seen = state.get(name);
+
+    if (seen) return seen === "open";
+
+    const fragment = fragments.get(name);
+
+    if (!fragment) return false;
+
+    state.set(name, "open");
+
+    for (const next of spreadsOf(fragment.selectionSet))
+      if (cyclesFrom(next)) return true;
+
+    state.set(name, "done");
+
+    return false;
+  };
+
+  for (const name of fragments.keys()) if (cyclesFrom(name)) return true;
+
+  return false;
+};
+
+/** Memo key for a fragment read as a given type */
+const fragmentKey = (name: string, type: GraphQLNamedType | undefined) =>
+  `${name}\u0000${type?.name ?? ""}`;
 
 /** Variable values with the operation's declared defaults filled in */
 const variablesWithDefaults = (
@@ -237,18 +292,22 @@ const rootType = (
 
 /**
  * Visit every field an operation selects, through fragments, with its parent
- * type and schema definition when a schema is given
+ * type and schema definition when a schema is given. Each fragment is walked
+ * once per type it is read as, however often it is spread, so the walk is
+ * linear in the document's size (a field reached again through another spread
+ * is the same node, with the same parent type)
  */
 const walkFields = (
   operation: OperationDefinitionNode,
-  fragments: Map<string, FragmentDefinitionNode>,
+  fragments: Fragments,
   schema: GraphQLSchema | undefined,
   onField: (visit: FieldVisit) => void,
 ) => {
+  const walked = new Set<string>();
+
   const walk = (
     selectionSet: SelectionSetNode,
     parentType: GraphQLNamedType | undefined,
-    inFragments: Set<string>,
   ) => {
     for (const selection of selectionSet.selections) {
       if (selection.kind === Kind.FIELD) {
@@ -260,32 +319,35 @@ const walkFields = (
           walk(
             selection.selectionSet,
             definition ? namedType(definition.type) : undefined,
-            inFragments,
           );
         }
       } else if (selection.kind === Kind.INLINE_FRAGMENT) {
         walk(
           selection.selectionSet,
           narrowType(schema, selection.typeCondition?.name.value, parentType),
-          inFragments,
         );
       } else {
-        const name = selection.name.value;
-        const fragment = fragments.get(name);
+        const fragment = fragments.get(selection.name.value);
 
-        // a cycle is a validation error, but never loop on one
-        if (!fragment || inFragments.has(name)) continue;
+        if (!fragment) continue;
 
-        walk(
-          fragment.selectionSet,
-          narrowType(schema, fragment.typeCondition.name.value, parentType),
-          new Set(inFragments).add(name),
+        const type = narrowType(
+          schema,
+          fragment.typeCondition.name.value,
+          parentType,
         );
+        const key = fragmentKey(selection.name.value, type);
+
+        // also ends a cycle, which is a validation error
+        if (walked.has(key)) continue;
+
+        walked.add(key);
+        walk(fragment.selectionSet, type);
       }
     }
   };
 
-  walk(operation.selectionSet, rootType(schema, operation), new Set());
+  walk(operation.selectionSet, rootType(schema, operation));
 };
 
 /** Whether a field takes `first`, per the schema */
@@ -342,11 +404,14 @@ const pageSizeOf = (
  * field reads `first`/`last` rows, taken from the variables when they are
  * variables, or the default page size when neither is given (a connection
  * selecting only `totalCount`/`pageInfo` reads no rows). Fragments are
- * priced like the same selection written inline. Unlike graphql-armor's cost
- * limit, which counts a `first` passed as a variable (or left out) as one row,
- * the list size is always priced
- * @returns The operation's cost, or `null` when the document has no such
- * operation
+ * priced like the same selection written inline, and each one is priced
+ * once and reused at every spread, so pricing takes time linear in the
+ * document's size however its fragments multiply out. Unlike graphql-armor's
+ * cost limit, which counts a `first` passed as a variable (or left out) as
+ * one row, the list size is always priced
+ * @returns The operation's cost (`Infinity` when its fragments spread each
+ * other in a cycle, which GraphQL never runs), or `null` when the document
+ * has no such operation
  */
 const computeQueryCost = (
   document: DocumentNode,
@@ -356,42 +421,55 @@ const computeQueryCost = (
 
   if (!operation) return null;
 
+  const fragments = fragmentsOf(document);
+
+  if (hasFragmentCycle(fragments)) return Number.POSITIVE_INFINITY;
+
   const { schema } = options;
   const { maxPageSize, defaultPageSize } = resolvePageSizes(options);
   const objectCost = options.objectCost ?? 2;
   const scalarCost = options.scalarCost ?? 1;
   const depthCostFactor = options.depthCostFactor ?? 1.5;
   const ignoreIntrospection = options.ignoreIntrospection ?? true;
-  const fragments = fragmentsOf(document);
   const variables = variablesWithDefaults(operation, options.variables);
+
+  // with no cycles, a fragment's cost depends only on the type it is read as
+  const fragmentCosts = new Map<string, number>();
+  const fragmentRows = new Map<string, boolean>();
 
   const selectionCost = (
     selectionSet: SelectionSetNode,
     parentType: GraphQLNamedType | undefined,
-    inFragments: Set<string>,
   ): number => {
     let cost = 0;
 
     for (const selection of selectionSet.selections) {
       if (selection.kind === Kind.FIELD) {
-        cost += fieldCost(selection, parentType, inFragments);
+        cost += fieldCost(selection, parentType);
       } else if (selection.kind === Kind.INLINE_FRAGMENT) {
         cost += selectionCost(
           selection.selectionSet,
           narrowType(schema, selection.typeCondition?.name.value, parentType),
-          inFragments,
         );
       } else {
-        const name = selection.name.value;
-        const fragment = fragments.get(name);
+        const fragment = fragments.get(selection.name.value);
 
-        if (!fragment || inFragments.has(name)) continue;
+        if (!fragment) continue;
 
-        cost += selectionCost(
-          fragment.selectionSet,
-          narrowType(schema, fragment.typeCondition.name.value, parentType),
-          new Set(inFragments).add(name),
+        const type = narrowType(
+          schema,
+          fragment.typeCondition.name.value,
+          parentType,
         );
+        const key = fragmentKey(selection.name.value, type);
+        let fragmentCost = fragmentCosts.get(key);
+
+        if (fragmentCost === undefined) {
+          fragmentCost = selectionCost(fragment.selectionSet, type);
+          fragmentCosts.set(key, fragmentCost);
+        }
+
+        cost += fragmentCost;
       }
     }
 
@@ -403,31 +481,32 @@ const computeQueryCost = (
    * `totalCount` or `pageInfo` reads none (Postgres counts them), so its
    * cost is not multiplied by the page size
    */
-  const readsRows = (
-    selectionSet: SelectionSetNode,
-    inFragments: Set<string>,
-  ): boolean =>
+  const readsRows = (selectionSet: SelectionSetNode): boolean =>
     selectionSet.selections.some((selection) => {
       if (selection.kind === Kind.FIELD)
         return !ROWLESS_CONNECTION_FIELDS.has(selection.name.value);
 
       if (selection.kind === Kind.INLINE_FRAGMENT)
-        return readsRows(selection.selectionSet, inFragments);
+        return readsRows(selection.selectionSet);
 
       const name = selection.name.value;
       const fragment = fragments.get(name);
 
-      return (
-        !!fragment &&
-        !inFragments.has(name) &&
-        readsRows(fragment.selectionSet, new Set(inFragments).add(name))
-      );
+      if (!fragment) return false;
+
+      let rows = fragmentRows.get(name);
+
+      if (rows === undefined) {
+        rows = readsRows(fragment.selectionSet);
+        fragmentRows.set(name, rows);
+      }
+
+      return rows;
     });
 
   const fieldCost = (
     field: FieldNode,
     parentType: GraphQLNamedType | undefined,
-    inFragments: Set<string>,
   ): number => {
     const name = field.name.value;
 
@@ -440,7 +519,7 @@ const computeQueryCost = (
     const childType = definition ? namedType(definition.type) : undefined;
     const rows =
       isPaginated({ field, parentType, definition }, !!schema) &&
-      readsRows(field.selectionSet, inFragments)
+      readsRows(field.selectionSet)
         ? Math.max(
             pageSizeOf(field, variables, maxPageSize, defaultPageSize),
             1,
@@ -449,17 +528,12 @@ const computeQueryCost = (
 
     return (
       (objectCost +
-        depthCostFactor *
-          selectionCost(field.selectionSet, childType, inFragments)) *
+        depthCostFactor * selectionCost(field.selectionSet, childType)) *
       rows
     );
   };
 
-  return selectionCost(
-    operation.selectionSet,
-    rootType(schema, operation),
-    new Set(),
-  );
+  return selectionCost(operation.selectionSet, rootType(schema, operation));
 };
 
 /** A paginated field in an operation, found once per document */
@@ -471,6 +545,8 @@ type Site = {
 
 type Plan = {
   operation: OperationDefinitionNode;
+  /** Whether the document's fragments spread each other in a cycle */
+  cyclic: boolean;
   sites: Site[];
   /** Rewritten documents, keyed by the sites that got the default page size */
   rewrites: Map<string, DocumentNode>;
@@ -524,10 +600,11 @@ const createPlanner = () => {
     let plan: Plan | null = null;
 
     if (operation) {
+      const fragments = fragmentsOf(document);
       const sites: Site[] = [];
       const seen = new Set<FieldNode>();
 
-      walkFields(operation, fragmentsOf(document), schema, (visit) => {
+      walkFields(operation, fragments, schema, (visit) => {
         const { field, parentType, definition } = visit;
 
         if (seen.has(field) || !isPaginated(visit, true)) return;
@@ -540,7 +617,12 @@ const createPlanner = () => {
         });
       });
 
-      plan = { operation, sites, rewrites: new Map() };
+      plan = {
+        operation,
+        cyclic: hasFragmentCycle(fragments),
+        sites,
+        rewrites: new Map(),
+      };
     }
 
     byOperation.set(key, plan);
@@ -601,6 +683,16 @@ const createQueryLimitsPlugin = (config: QueryLimitsConfig): Plugin => {
     // no such operation: let execution report it
     if (!plan) return { document };
 
+    if (plan.cyclic) {
+      return {
+        errors: [
+          new GraphQLError("Fragments must not spread each other in a cycle", {
+            extensions: { code: "GRAPHQL_VALIDATION_FAILED", http: REFUSED },
+          }),
+        ],
+      };
+    }
+
     const variables = variablesWithDefaults(plan.operation, variableValues);
     const errors: GraphQLError[] = [];
     const needDefault: number[] = [];
@@ -648,11 +740,14 @@ const createQueryLimitsPlugin = (config: QueryLimitsConfig): Plugin => {
       ignoreIntrospection: config.ignoreIntrospection,
     });
 
-    if (cost !== null && cost > maxCost) {
+    // `!(cost <= maxCost)` also refuses a NaN cost
+    if (cost !== null && !(cost <= maxCost)) {
+      const found = Number.isFinite(cost) ? Math.ceil(cost) : "more";
+
       return {
         errors: [
           new GraphQLError(
-            `Query Cost limit of ${maxCost} exceeded, found ${Math.ceil(cost)}. Request fewer rows per page (\`first\`) or fewer fields`,
+            `Query Cost limit of ${maxCost} exceeded, found ${found}. Request fewer rows per page (\`first\`) or fewer fields`,
             {
               extensions: { code: "QUERY_COST_LIMIT", maxCost, http: REFUSED },
             },

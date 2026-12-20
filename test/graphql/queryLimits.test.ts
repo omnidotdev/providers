@@ -74,6 +74,47 @@ const run = async (
   })) as ExecutionResult;
 };
 
+/** Run a query through Envelop's parse, validate and execute */
+const runValidated = async (plugins: Plugin[], query: string) => {
+  pageSizesSeen.length = 0;
+  const getEnveloped = envelop({
+    plugins: [useEngine(GraphQLJS), useSchema(schema), ...plugins],
+  });
+  const {
+    parse: parseQuery,
+    validate,
+    execute,
+    contextFactory,
+    schema: enveloped,
+  } = getEnveloped();
+  const document = parseQuery(query);
+  const errors = validate(enveloped, document);
+
+  if (errors.length) return { errors } as ExecutionResult;
+
+  return (await execute({
+    schema: enveloped,
+    document,
+    rootValue,
+    contextValue: await contextFactory(),
+  })) as ExecutionResult;
+};
+
+/**
+ * Fragments `F0`..`F<depth - 1>` on Item, each spreading the next twice (or
+ * as `spread` writes it), down to `leaf`: 2^(depth - 1) leaves once expanded
+ */
+const layeredFragments = (
+  depth: number,
+  leaf = "id",
+  spread = (next: string) => `...${next} ...${next}`,
+) =>
+  Array.from({ length: depth }, (_, i) =>
+    i === depth - 1
+      ? `fragment F${i} on Item { ${leaf} }`
+      : `fragment F${i} on Item { ${spread(`F${i + 1}`)} }`,
+  ).join("\n");
+
 const limits = (maxCost = 1_000_000, extra = {}) => [
   createQueryLimitsPlugin({ maxCost, ...extra }),
 ];
@@ -295,6 +336,188 @@ describe("createQueryLimitsPlugin cost", () => {
     expect(
       computeQueryCost(parse("{ __schema { types { name } } }"), { schema }),
     ).toBe(0);
+  });
+});
+
+describe("computeQueryCost with fragments spread many times", () => {
+  it.each([20, 30, 60])(
+    "prices %d layers of repeated spreads in linear time",
+    (depth) => {
+      const document = parse(`{ item { ...F0 } }\n${layeredFragments(depth)}`);
+      const started = performance.now();
+      const cost = computeQueryCost(document, { schema });
+
+      expect(performance.now() - started).toBeLessThan(250);
+      expect(cost).toBe(2 + 1.5 * 2 ** (depth - 1));
+    },
+  );
+
+  it("prices a fragment spread twice like it written out twice", () => {
+    const spread = computeQueryCost(
+      parse(`
+        { items(first: 4) { nodes { ...Pair } } }
+        fragment Pair on Item { ...Leaf ...Leaf children(first: 2) { nodes { ...Leaf } } }
+        fragment Leaf on Item { id name }
+      `),
+      { schema },
+    );
+    const inline = computeQueryCost(
+      parse(`
+        { items(first: 4) { nodes {
+          id name id name children(first: 2) { nodes { id name } }
+        } } }
+      `),
+      { schema },
+    );
+
+    expect(spread).toBe(inline);
+  });
+
+  it("prices fragments inside inline fragments like the same selection inlined", () => {
+    const spread = computeQueryCost(
+      parse(`
+        { item { ... on Item { ...A } ... { ...A children(first: 3) { nodes { ... on Item { ...B } } } } } }
+        fragment A on Item { id ... on Item { ...B } }
+        fragment B on Item { name }
+      `),
+      { schema },
+    );
+    const inline = computeQueryCost(
+      parse(`
+        { item { id name id name children(first: 3) { nodes { name } } } }
+      `),
+      { schema },
+    );
+
+    expect(spread).toBe(inline);
+  });
+
+  it("prices repeated spreads inside inline fragments in linear time", () => {
+    const depth = 60;
+    const document = parse(
+      `{ item { ...F0 } }\n${layeredFragments(
+        depth,
+        "id",
+        (next) => `... on Item { ...${next} } ... { ...${next} }`,
+      )}`,
+    );
+    const started = performance.now();
+    const cost = computeQueryCost(document, { schema });
+
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(cost).toBe(2 + 1.5 * 2 ** (depth - 1));
+  });
+
+  it("reads a fragment's rows once however often it is spread", () => {
+    // a connection is priced per row only when some spread selects rows
+    const countOnly = computeQueryCost(
+      parse(`
+        { items { ...Count ...Count } }
+        fragment Count on ItemConnection { totalCount }
+      `),
+      { schema },
+    );
+    const withRows = computeQueryCost(
+      parse(`
+        { items(first: 10) { ...Count ...Rows } }
+        fragment Count on ItemConnection { totalCount }
+        fragment Rows on ItemConnection { nodes { id } }
+      `),
+      { schema },
+    );
+
+    expect(countOnly).toBe(2 + 1.5 * 2);
+    expect(withRows).toBe((2 + 1.5 * (1 + 2 + 1.5)) * 10);
+  });
+
+  it("prices fragments that spread each other in a cycle as over any limit", () => {
+    const started = performance.now();
+    const cost = computeQueryCost(
+      parse(`
+        { item { ...A } }
+        fragment A on Item { id ...B }
+        fragment B on Item { name ...A ...A }
+      `),
+      { schema },
+    );
+
+    expect(cost).toBe(Number.POSITIVE_INFINITY);
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+});
+
+describe("createQueryLimitsPlugin with fragments spread many times", () => {
+  it.each([20, 30, 60])(
+    "refuses %d layers of repeated spreads over the cost limit at once",
+    async (depth) => {
+      const started = performance.now();
+      const result = await runValidated(
+        createArmorPlugins({ maxCost: 1000 }),
+        `{ items(first: 10) { nodes { ...F0 } } }\n${layeredFragments(depth)}`,
+      );
+
+      expect(performance.now() - started).toBeLessThan(500);
+      expect(result.data).toBeUndefined();
+      expect(result.errors?.[0]?.extensions?.code).toBe("QUERY_COST_LIMIT");
+      expect(pageSizesSeen).toEqual([]);
+    },
+  );
+
+  it("runs a fragment spread a few times under the limit", async () => {
+    const result = await runValidated(
+      createArmorPlugins({ maxCost: 1000 }),
+      `{ items(first: 5) { nodes { ...F0 } } }\n${layeredFragments(4, "id name")}`,
+    );
+
+    expect(result.errors).toBeUndefined();
+    expect(pageSizesSeen).toEqual([{ first: 5, last: undefined }]);
+  });
+
+  it("applies the default page size to a field in a fragment spread many times", async () => {
+    const result = await run(
+      limits(1_000_000, { defaultPageSize: 3 }),
+      `
+        { item { ...Twice ...Twice } }
+        fragment Twice on Item { ...Kids ...Kids }
+        fragment Kids on Item { children { totalCount } }
+      `,
+    );
+
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({ item: { children: { totalCount: 3 } } });
+  });
+
+  it("refuses fragments that spread each other in a cycle before pricing", async () => {
+    const started = performance.now();
+    const result = await run(
+      limits(),
+      `
+        { item { ...A } }
+        fragment A on Item { id ...B }
+        fragment B on Item { name ...A ...A }
+      `,
+    );
+
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(result.data).toBeUndefined();
+    expect(result.errors?.[0]?.extensions?.code).toBe(
+      "GRAPHQL_VALIDATION_FAILED",
+    );
+  });
+
+  it("leaves cycles to validation when it runs first", async () => {
+    const result = await runValidated(
+      limits(),
+      `
+        { item { ...A } }
+        fragment A on Item { id ...B }
+        fragment B on Item { name ...A }
+      `,
+    );
+
+    expect(result.errors?.[0]?.message).toContain(
+      'Cannot spread fragment "A" within itself',
+    );
   });
 });
 
