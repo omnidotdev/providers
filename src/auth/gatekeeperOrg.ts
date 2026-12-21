@@ -369,12 +369,13 @@ class GatekeeperOrgClient {
    * `ORG_SYNC_SERVICE_TOKEN`. The central consent ledger is keyed by IdP subject,
    * but email systems (e.g. Herald) are keyed by address, so a consumer acting on
    * a consent change uses this to turn the subject into the email it must suppress
-   * or resubscribe. Returns only the subject and email.
+   * or resubscribe, and the name lets it greet the person. Returns only the
+   * subject, email, and display name (`name` is absent from older Gatekeepers).
    */
   async resolveUserEmail(
     sub: string,
     serviceToken: string,
-  ): Promise<{ data: { id: string; email: string } }> {
+  ): Promise<{ data: { id: string; email: string; name?: string | null } }> {
     const url = new URL(`${this.baseUrl}/api/user/resolve-email`);
     url.searchParams.set("sub", sub);
 
@@ -386,7 +387,9 @@ class GatekeeperOrgClient {
       throw await this.parseError(response, "Failed to resolve user email");
     }
 
-    return response.json() as Promise<{ data: { id: string; email: string } }>;
+    return response.json() as Promise<{
+      data: { id: string; email: string; name?: string | null };
+    }>;
   }
 
   /**

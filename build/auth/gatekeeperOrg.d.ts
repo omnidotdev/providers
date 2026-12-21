@@ -141,12 +141,14 @@ declare class GatekeeperOrgClient {
      * `ORG_SYNC_SERVICE_TOKEN`. The central consent ledger is keyed by IdP subject,
      * but email systems (e.g. Herald) are keyed by address, so a consumer acting on
      * a consent change uses this to turn the subject into the email it must suppress
-     * or resubscribe. Returns only the subject and email.
+     * or resubscribe, and the name lets it greet the person. Returns only the
+     * subject, email, and display name (`name` is absent from older Gatekeepers).
      */
     resolveUserEmail(sub: string, serviceToken: string): Promise<{
         data: {
             id: string;
             email: string;
+            name?: string | null;
         };
     }>;
     /**
