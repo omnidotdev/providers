@@ -1,5 +1,15 @@
 # @omnidotdev/providers
 
+## 0.41.0
+
+### Minor Changes
+
+- [#231](https://github.com/omnidotdev/providers/pull/231) [`2a61fd8`](https://github.com/omnidotdev/providers/commit/2a61fd82dcb3c9eaf26b7f6655c3ced30e669f30) Thanks [@coopbri](https://github.com/coopbri)! - Add `@omnidotdev/providers/referral`, the shared partner referral cookie helper: capture `?ref=` on a page, set the cookie from a server, and read it back at sign-up. Over HTTPS the cookie is now `SameSite=None`, so a referral survives sign-ins that return through a cross-site POST.
+
+### Patch Changes
+
+- [#229](https://github.com/omnidotdev/providers/pull/229) [`f9bc9e5`](https://github.com/omnidotdev/providers/commit/f9bc9e5694b9b5de262196fa3fb571e9f8840f77) Thanks [@coopbri](https://github.com/coopbri)! - `resolveUserEmail` also returns the user's display name when Gatekeeper sends it.
+
 ## 0.40.0
 
 ### Minor Changes
