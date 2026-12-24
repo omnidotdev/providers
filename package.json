@@ -112,6 +112,10 @@
       "import": "./build/legal/index.js",
       "types": "./build/legal/index.d.ts"
     },
+    "./referral": {
+      "import": "./build/referral/index.js",
+      "types": "./build/referral/index.d.ts"
+    },
     "./seo": {
       "import": "./build/seo/index.js",
       "types": "./build/seo/index.d.ts"
