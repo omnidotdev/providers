@@ -289,6 +289,13 @@ const entries = [
     external: [] as string[],
   },
   {
+    entrypoint: "./src/referral/index.ts",
+    outdir: "./build/referral",
+    // Partner referral cookie; dependency-free, safe in both browser and server consumers
+    target: "browser" as const,
+    external: [] as string[],
+  },
+  {
     entrypoint: "./src/workspace-links/index.ts",
     outdir: "./build/workspace-links",
     // Pure parsing/normalization; safe in both browser and server consumers,
