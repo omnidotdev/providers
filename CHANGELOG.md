@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.43.0
+
+### Minor Changes
+
+- [#234](https://github.com/omnidotdev/providers/pull/234) [`c49769f`](https://github.com/omnidotdev/providers/commit/c49769f582ffb5362c2fc066aa8bc3f5a6d82698) Thanks [@coopbri](https://github.com/coopbri)! - Each referral code in the cookie now expires 30 days after its own click.
+
 ## 0.42.0
 
 ### Minor Changes
