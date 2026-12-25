@@ -1,12 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  REFERRAL_CAPTURED_AT_SEPARATOR,
   REFERRAL_CODES_SEPARATOR,
   REFERRAL_COOKIE_MAX_AGE,
   REFERRAL_COOKIE_MAX_CODES,
   REFERRAL_COOKIE_NAME,
   canonicalReferralEmail,
   captureReferral,
+  capturedReferralCookieValue,
   normalizeReferralCode,
   referralCodeFromCookieHeader,
   referralCodesFromCookieHeader,
@@ -25,16 +27,38 @@ const page = (
   cookie,
 });
 
-/** Browse to each URL in turn, carrying the cookie like a browser would */
-const visit = (...searches: string[]): string => {
+const DAY = 86_400_000;
+
+/** A fixed clock, so capture times are exact */
+const NOW = Date.UTC(2026, 11, 25);
+
+/** A capture time as stored in the cookie (base-36 epoch seconds) */
+const stamp = (at: number) => Math.floor(at / 1000).toString(36);
+
+/** One `code~capturedAt` entry of a cookie value */
+const entry = (code: string, at: number) =>
+  `${code}${REFERRAL_CAPTURED_AT_SEPARATOR}${stamp(at)}`;
+
+/** The `omni_ref=<value>` part of a cookie string, as a browser sends it */
+const pairOf = (cookie: string) => cookie.split(";")[0] ?? "";
+
+/**
+ * Browse to each URL in turn on the given day (days after NOW), carrying the
+ * cookie like a browser would
+ */
+const visitOn = (...visits: [search: string, day: number][]): string => {
   let cookie = "";
-  for (const search of searches) {
+  for (const [search, day] of visits) {
     const target = page(search, cookie);
-    captureReferral(target);
-    cookie = target.cookie;
+    captureReferral(target, undefined, NOW + day * DAY);
+    cookie = pairOf(target.cookie);
   }
   return cookie;
 };
+
+/** Browse to each URL in turn at NOW */
+const visit = (...searches: string[]): string =>
+  visitOn(...searches.map((search): [string, number] => [search, 0]));
 
 describe("normalizeReferralCode", () => {
   it("trims and lowercases a valid code", () => {
@@ -132,6 +156,118 @@ describe("referralCodesFromCookieHeader", () => {
   });
 });
 
+describe("capture times in the cookie", () => {
+  it("separates a code from its capture time outside the code alphabet", () => {
+    expect(REFERRAL_CAPTURED_AT_SEPARATOR).toBe("~");
+    expect(
+      normalizeReferralCode(`a${REFERRAL_CAPTURED_AT_SEPARATOR}b`),
+    ).toBeNull();
+    expect(encodeURIComponent(REFERRAL_CAPTURED_AT_SEPARATOR)).toBe(
+      REFERRAL_CAPTURED_AT_SEPARATOR,
+    );
+  });
+
+  it("keeps each code for 30 days after its own capture", () => {
+    const header = `omni_ref=${entry("jane", NOW - 5 * DAY)}.${entry("john", NOW - 30 * DAY)}.${entry("ann", NOW - 30 * DAY - 1000)}`;
+
+    expect(referralCodesFromCookieHeader(header, NOW)).toEqual([
+      "jane",
+      "john",
+    ]);
+  });
+
+  it("reads timestamp-less entries as captured now", () => {
+    const header = `omni_ref=jane.${entry("john", NOW - 40 * DAY)}.ann`;
+
+    expect(referralCodesFromCookieHeader(header, NOW)).toEqual(["jane", "ann"]);
+  });
+
+  it("ignores entries with a malformed capture time", () => {
+    const header = [
+      "omni_ref=jane~",
+      "john~!!",
+      "ann~zzzzzzzzz",
+      "bob~1.5",
+      `zed~${stamp(NOW)}~x`,
+      entry("lin", NOW),
+    ].join(".");
+
+    expect(referralCodesFromCookieHeader(header, NOW)).toEqual(["lin"]);
+  });
+
+  it("never fails on a value that is only malformed entries", () => {
+    expect(referralCodesFromCookieHeader("omni_ref=~.~~.jane~@", NOW)).toEqual(
+      [],
+    );
+    expect(referralCodeFromCookieHeader("omni_ref=~", NOW)).toBeNull();
+  });
+
+  it("counts a capture time ahead of the clock as now", () => {
+    const header = `omni_ref=${entry("jane", NOW + 2 * DAY)}`;
+
+    expect(referralCodesFromCookieHeader(header, NOW)).toEqual(["jane"]);
+    expect(capturedReferralCookieValue("john", header, NOW)).toBe(
+      `${entry("john", NOW)}.${entry("jane", NOW)}`,
+    );
+  });
+
+  it("reads an encoded value", () => {
+    const value = encodeURIComponent(`${entry("jane", NOW)}.john`);
+
+    expect(referralCodesFromCookieHeader(`omni_ref=${value}`, NOW)).toEqual([
+      "jane",
+      "john",
+    ]);
+  });
+
+  it("skips a duplicate cookie whose codes have all expired", () => {
+    const header = [
+      `omni_ref=${entry("jane", NOW - 40 * DAY)}`,
+      "theme=dark",
+      `omni_ref=${entry("john", NOW - DAY)}.${entry("ann", NOW - 3 * DAY)}`,
+      `omni_ref=${entry("bob", NOW)}`,
+    ].join("; ");
+
+    expect(referralCodesFromCookieHeader(header, NOW)).toEqual(["john", "ann"]);
+  });
+
+  it("returns an empty list when every code has expired", () => {
+    expect(
+      referralCodesFromCookieHeader(
+        `omni_ref=${entry("jane", NOW - 31 * DAY)}`,
+        NOW,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("capturedReferralCookieValue", () => {
+  it("puts the code first, keeping unexpired codes with their capture times", () => {
+    const header = `session=x; omni_ref=${entry("jane", NOW - 3 * DAY)}.${entry("john", NOW - 31 * DAY)}`;
+
+    expect(capturedReferralCookieValue("Ann", header, NOW)).toBe(
+      `${entry("ann", NOW)}.${entry("jane", NOW - 3 * DAY)}`,
+    );
+  });
+
+  it("moves a code already held to the front with a fresh capture time", () => {
+    const header = `omni_ref=${entry("jane", NOW - DAY)}.${entry("john", NOW - 2 * DAY)}`;
+
+    expect(capturedReferralCookieValue("john", header, NOW)).toBe(
+      `${entry("john", NOW)}.${entry("jane", NOW - DAY)}`,
+    );
+  });
+
+  it("starts a cookie without one and rejects an invalid code", () => {
+    expect(capturedReferralCookieValue("jane", undefined, NOW)).toBe(
+      entry("jane", NOW),
+    );
+    expect(capturedReferralCookieValue("bad_code", "omni_ref=jane", NOW)).toBe(
+      null,
+    );
+  });
+});
+
 describe("referralCookieAttributes", () => {
   it("spans the shared domain and allows cross-site sends over HTTPS", () => {
     expect(
@@ -182,36 +318,73 @@ describe("referralCookieAttributes", () => {
 });
 
 describe("serializeReferralCookie", () => {
-  it("builds a document.cookie string", () => {
+  const local = { hostname: "localhost", protocol: "http:" };
+
+  it("builds a document.cookie string with the capture time", () => {
     expect(
-      serializeReferralCookie("jane", {
-        hostname: "omni.dev",
-        protocol: "https:",
-      }),
+      serializeReferralCookie(
+        "jane",
+        { hostname: "omni.dev", protocol: "https:" },
+        undefined,
+        NOW,
+      ),
     ).toBe(
-      `${REFERRAL_COOKIE_NAME}=jane; Domain=.omni.dev; Path=/; Max-Age=2592000; SameSite=None; Secure`,
+      `${REFERRAL_COOKIE_NAME}=${entry("jane", NOW)}; Domain=.omni.dev; Path=/; Max-Age=2592000; SameSite=None; Secure`,
     );
   });
 
+  it("writes a value that needs no encoding", () => {
+    const cookie = serializeReferralCookie(["jane", "john"], local);
+    const value = pairOf(cookie).slice(`${REFERRAL_COOKIE_NAME}=`.length);
+
+    expect(encodeURIComponent(value)).toBe(value);
+    expect(value).toMatch(/^[a-z0-9-]+~[0-9a-z]+\.[a-z0-9-]+~[0-9a-z]+$/);
+  });
+
   it("omits Domain and Secure on local plain HTTP", () => {
-    expect(
-      serializeReferralCookie("jane", {
-        hostname: "localhost",
-        protocol: "http:",
-      }),
-    ).toBe("omni_ref=jane; Path=/; Max-Age=2592000; SameSite=Lax");
+    expect(serializeReferralCookie("jane", local, undefined, NOW)).toBe(
+      `omni_ref=${entry("jane", NOW)}; Path=/; Max-Age=2592000; SameSite=Lax`,
+    );
   });
 
   it("joins a list of codes newest first, deduplicated and capped", () => {
     expect(
       serializeReferralCookie(
         ["jane", "JANE", "bad_code", "john", "ann", "bob"],
-        {
-          hostname: "localhost",
-          protocol: "http:",
-        },
+        local,
+        undefined,
+        NOW,
       ),
-    ).toBe("omni_ref=jane.john.ann; Path=/; Max-Age=2592000; SameSite=Lax");
+    ).toBe(
+      `omni_ref=${entry("jane", NOW)}.${entry("john", NOW)}.${entry("ann", NOW)}; Path=/; Max-Age=2592000; SameSite=Lax`,
+    );
+  });
+
+  it("drops expired entries and expires 30 days after the newest capture", () => {
+    expect(
+      serializeReferralCookie(
+        [
+          { code: "jane", capturedAt: NOW - 2 * DAY },
+          { code: "john", capturedAt: NOW - 31 * DAY },
+        ],
+        local,
+        undefined,
+        NOW,
+      ),
+    ).toBe(
+      `omni_ref=${entry("jane", NOW - 2 * DAY)}; Path=/; Max-Age=${REFERRAL_COOKIE_MAX_AGE - 2 * 86_400}; SameSite=Lax`,
+    );
+  });
+
+  it("clears the cookie when nothing is left to keep", () => {
+    expect(
+      serializeReferralCookie(
+        [{ code: "jane", capturedAt: NOW - 31 * DAY }],
+        local,
+        undefined,
+        NOW,
+      ),
+    ).toBe("omni_ref=; Path=/; Max-Age=0; SameSite=Lax");
   });
 });
 
@@ -219,8 +392,10 @@ describe("captureReferral", () => {
   it("stores a valid code from the URL", () => {
     const target = page("?utm_source=x&ref=Jane");
 
-    expect(captureReferral(target)).toBe("jane");
-    expect(target.cookie).toStartWith("omni_ref=jane; Domain=.omni.dev");
+    expect(captureReferral(target, undefined, NOW)).toBe("jane");
+    expect(target.cookie).toStartWith(
+      `omni_ref=${entry("jane", NOW)}; Domain=.omni.dev`,
+    );
   });
 
   it("leaves the cookie alone without a valid code", () => {
@@ -255,13 +430,62 @@ describe("captureReferral", () => {
     ).toEqual(["john", "jane", "bob"]);
   });
 
-  it("extends an old single-code cookie and refreshes its lifetime", () => {
+  it("extends an old single-code cookie, stamping its code as of now", () => {
     const target = page("?ref=somesite", "theme=dark; omni_ref=jane");
 
-    expect(captureReferral(target)).toBe("somesite");
+    expect(captureReferral(target, undefined, NOW)).toBe("somesite");
     expect(target.cookie).toBe(
-      "omni_ref=somesite.jane; Domain=.omni.dev; Path=/; Max-Age=2592000; SameSite=None; Secure",
+      `omni_ref=${entry("somesite", NOW)}.${entry("jane", NOW)}; Domain=.omni.dev; Path=/; Max-Age=2592000; SameSite=None; Secure`,
     );
+  });
+
+  it("extends an old code list, stamping its codes as of now", () => {
+    const target = page("?ref=ann", "omni_ref=jane.john");
+
+    captureReferral(target, undefined, NOW);
+    expect(pairOf(target.cookie)).toBe(
+      `omni_ref=${entry("ann", NOW)}.${entry("jane", NOW)}.${entry("john", NOW)}`,
+    );
+  });
+
+  it("never extends an older code when a newer one is captured", () => {
+    // A partner link on day 0, an outside site's tag on day 25
+    const cookie = visitOn(["?ref=jane", 0], ["?ref=somesite", 25]);
+
+    expect(cookie).toBe(
+      `omni_ref=${entry("somesite", NOW + 25 * DAY)}.${entry("jane", NOW)}`,
+    );
+    expect(referralCodesFromCookieHeader(cookie, NOW + 29 * DAY)).toEqual([
+      "somesite",
+      "jane",
+    ]);
+
+    // Sign-up on day 50: only the day-25 tag is still within 30 days
+    expect(referralCodesFromCookieHeader(cookie, NOW + 50 * DAY)).toEqual([
+      "somesite",
+    ]);
+    expect(referralCodeFromCookieHeader(cookie, NOW + 56 * DAY)).toBeNull();
+  });
+
+  it("drops an expired code when capturing a new one", () => {
+    const cookie = visitOn(["?ref=jane", 0], ["?ref=somesite", 31]);
+
+    expect(cookie).toBe(`omni_ref=${entry("somesite", NOW + 31 * DAY)}`);
+  });
+
+  it("refreshes only the code captured again", () => {
+    const cookie = visitOn(
+      ["?ref=jane", 0],
+      ["?ref=john", 10],
+      ["?ref=Jane", 20],
+    );
+
+    expect(cookie).toBe(
+      `omni_ref=${entry("jane", NOW + 20 * DAY)}.${entry("john", NOW + 10 * DAY)}`,
+    );
+    expect(referralCodesFromCookieHeader(cookie, NOW + 45 * DAY)).toEqual([
+      "jane",
+    ]);
   });
 
   it("leaves stored codes alone on a page without a code", () => {
