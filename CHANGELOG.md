@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.42.0
+
+### Minor Changes
+
+- [#232](https://github.com/omnidotdev/providers/pull/232) [`17399c8`](https://github.com/omnidotdev/providers/commit/17399c85c1a8c0b135b93f4dfc17bd37e9c73e6a) Thanks [@coopbri](https://github.com/coopbri)! - Referral cookies now keep the last few codes, so a site's own `ref` tag no longer replaces a partner's code, and a canonical email hash is available for self-referral checks.
+
 ## 0.41.0
 
 ### Minor Changes
