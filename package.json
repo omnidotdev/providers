@@ -80,6 +80,10 @@
       "import": "./build/db/index.js",
       "types": "./build/db/index.d.ts"
     },
+    "./deleted-identity": {
+      "import": "./build/deleted-identity/index.js",
+      "types": "./build/deleted-identity/index.d.ts"
+    },
     "./ecosystem": {
       "import": "./build/ecosystem/index.js",
       "types": "./build/ecosystem/index.d.ts"

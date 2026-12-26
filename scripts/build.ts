@@ -110,6 +110,14 @@ const entries = [
     ] as string[],
   },
   {
+    entrypoint: "./src/deleted-identity/index.ts",
+    outdir: "./build/deleted-identity",
+    target: "node" as const,
+    // drizzle-orm is an optional peer provided by the consuming service, and
+    // its table and query builders must be the service's own copy
+    external: ["drizzle-orm", "drizzle-orm/pg-core"] as string[],
+  },
+  {
     entrypoint: "./src/billing/index.ts",
     outdir: "./build/billing",
     target: "browser" as const,
