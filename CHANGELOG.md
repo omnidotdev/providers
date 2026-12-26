@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.44.0
+
+### Minor Changes
+
+- [#236](https://github.com/omnidotdev/providers/pull/236) [`c14f979`](https://github.com/omnidotdev/providers/commit/c14f9798c673c25ead31d5a90890e4097a83e590) Thanks [@coopbri](https://github.com/coopbri)! - Adds `@omnidotdev/providers/deleted-identity`, which records deleted Gatekeeper accounts and stops a still-valid sign-in token from creating the account's user again.
+
 ## 0.43.0
 
 ### Minor Changes
