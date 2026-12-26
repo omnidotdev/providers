@@ -70,13 +70,23 @@ describe.skipIf(!DATABASE_URL)("deleted identity on Postgres", () => {
       .returning()
       .then(([user]) => user);
 
-  /** The `user.deleted` handler shape the module documents */
-  const deleteAccount = (beforeCommit?: Promise<void>) =>
-    db.transaction(async (tx) => {
-      await recordDeletedIdentity(tx, ID);
-      await tx.delete(userTable).where(eq(userTable.identityProviderId, ID));
-      await beforeCommit;
-    });
+  /**
+   * The `user.deleted` handler shape the module documents. `onRecorded` runs
+   * once the deletion holds the identity lock
+   */
+  const deleteAccount = (
+    beforeCommit?: Promise<void>,
+    onRecorded?: () => void,
+  ) =>
+    db.transaction(
+      async (tx) => {
+        await recordDeletedIdentity(tx, ID);
+        onRecorded?.();
+        await tx.delete(userTable).where(eq(userTable.identityProviderId, ID));
+        await beforeCommit;
+      },
+      { isolationLevel: "read committed" },
+    );
 
   const users = () => db.select().from(userTable);
 
@@ -112,10 +122,11 @@ describe.skipIf(!DATABASE_URL)("deleted identity on Postgres", () => {
   it("a sign-in during a deletion waits for it, then is refused", async () => {
     await upsertActiveUser(db, ID, upsertUser);
     const commit = gate();
+    const recorded = gate();
 
-    const deletion = deleteAccount(commit.opened);
-    // Let the deletion take the identity lock first
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    const deletion = deleteAccount(commit.opened, recorded.open);
+    // The deletion holds the identity lock from here
+    await recorded.opened;
     const signIn = upsertActiveUser(db, ID, upsertUser);
 
     expect(await isPending(signIn)).toBe(true);
@@ -150,6 +161,42 @@ describe.skipIf(!DATABASE_URL)("deleted identity on Postgres", () => {
     await deletion;
     expect(await users()).toEqual([]);
     expect(await upsertActiveUser(db, ID, upsertUser)).toBeNull();
+  });
+
+  it("holds on a database whose default isolation is serializable", async () => {
+    // Every connection defaults to serializable, whose snapshot predates the
+    // lock wait: upsertActiveUser must still start read committed
+    const strictPool = new Pool({
+      connectionString: DATABASE_URL,
+      max: 2,
+      options: "-c default_transaction_isolation=serializable",
+    });
+    const strict = drizzle({ client: strictPool });
+
+    try {
+      await upsertActiveUser(strict, ID, upsertUser);
+      const commit = gate();
+      const recorded = gate();
+
+      const deletion = deleteAccount(commit.opened, recorded.open);
+      await recorded.opened;
+      const signIn = upsertActiveUser(strict, ID, upsertUser);
+
+      expect(await isPending(signIn)).toBe(true);
+
+      commit.open();
+      await deletion;
+
+      expect(await signIn).toBeNull();
+      expect(await users()).toEqual([]);
+
+      // A deletion run in a serializable transaction is refused, not unguarded
+      await expect(
+        strict.transaction((tx) => recordDeletedIdentity(tx, ID)),
+      ).rejects.toThrow("read committed");
+    } finally {
+      await strictPool.end();
+    }
   });
 
   it("concurrent sign-ins after a deletion never bring the user back", async () => {

@@ -17,6 +17,7 @@ import {
   DELETED_IDENTITY_LOCK_NAMESPACE,
   deletedIdentityContractMismatches,
   deletedIdentityHash,
+  deletedIdentitySmartTags,
   deletedIdentityTable,
   isDeletedIdentity,
   lockIdentity,
@@ -99,6 +100,51 @@ describe("deletedIdentityTable", () => {
   it("names its columns explicitly, whatever the service's casing", () => {
     expect(deletedIdentityTable.identityHash.name).toBe("identity_hash");
     expect(deletedIdentityTable.deletedAt.name).toBe("deleted_at");
+  });
+});
+
+describe("deletedIdentitySmartTags", () => {
+  it("removes every generated behavior from the table", () => {
+    expect(deletedIdentitySmartTags).toEqual({
+      class: { deleted_identity: { tags: { behavior: "-*" } } },
+    });
+  });
+});
+
+describe("isolation", () => {
+  it("refuses to record inside a repeatable read transaction", async () => {
+    const attempt = db.transaction((tx) => recordDeletedIdentity(tx, ID), {
+      isolationLevel: "repeatable read",
+    });
+
+    await expect(attempt).rejects.toThrow("read committed");
+    expect(await isDeletedIdentity(db, ID)).toBe(false);
+  });
+
+  it("refuses an outer transaction that is not read committed", async () => {
+    const attempt = db.transaction(
+      (tx) => upsertActiveUser(tx, ID, upsertUser(ID, "a@omni.dev")),
+      { isolationLevel: "serializable" },
+    );
+
+    await expect(attempt).rejects.toThrow("read committed");
+    expect(await db.select().from(userTable)).toEqual([]);
+  });
+
+  it("starts read committed whatever the session default", async () => {
+    await db.execute(
+      sql`set default_transaction_isolation = 'repeatable read'`,
+    );
+
+    try {
+      const user = await upsertActiveUser(db, ID, upsertUser(ID, "a@omni.dev"));
+
+      expect(user?.identityProviderId).toBe(ID);
+    } finally {
+      await db.execute(
+        sql`set default_transaction_isolation = 'read committed'`,
+      );
+    }
   });
 });
 

@@ -7,6 +7,9 @@ var deletedIdentityTable = pgTable("deleted_identity", {
   identityHash: text("identity_hash").primaryKey(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }).defaultNow().notNull()
 });
+var deletedIdentitySmartTags = {
+  class: { deleted_identity: { tags: { behavior: "-*" } } }
+};
 var deletedIdentityContractMismatches = (table) => {
   const { name, schema, columns } = getTableConfig(table);
   const mismatches = [];
@@ -52,8 +55,20 @@ var deletedIdentityHash = (identityProviderId) => {
   assertIdentityProviderId(identityProviderId);
   return createHash("sha256").update(identityProviderId.toLowerCase()).digest("hex");
 };
+var STATEMENT_SNAPSHOT_LEVELS = new Set([
+  "read committed",
+  "read uncommitted"
+]);
+var rowsOf = (result) => Array.isArray(result) ? result : result?.rows ?? [];
 var lockIdentity = async (tx, identityProviderId) => {
-  await tx.execute(sql`select pg_advisory_xact_lock(${DELETED_IDENTITY_LOCK_NAMESPACE}::int, hashtext(${deletedIdentityHash(identityProviderId)}))`);
+  const hash = deletedIdentityHash(identityProviderId);
+  const namespace = DELETED_IDENTITY_LOCK_NAMESPACE;
+  const [row] = rowsOf(await tx.execute(sql`select
+        pg_advisory_xact_lock(${namespace}::int, hashtext(${hash})),
+        current_setting('transaction_isolation') as isolation`));
+  const isolation = String(row?.isolation);
+  if (!STATEMENT_SNAPSHOT_LEVELS.has(isolation))
+    throw new Error(`Deleted identity guard needs read committed, not ${isolation}`);
 };
 var recordDeletedIdentity = async (tx, identityProviderId) => {
   await lockIdentity(tx, identityProviderId);
@@ -69,11 +84,12 @@ var upsertActiveUser = (db, identityProviderId, upsert) => db.transaction(async 
   if (await isDeletedIdentity(tx, identityProviderId))
     return null;
   return upsert(tx);
-});
+}, { isolationLevel: "read committed" });
 export {
   DELETED_IDENTITY_LOCK_NAMESPACE,
   deletedIdentityContractMismatches,
   deletedIdentityHash,
+  deletedIdentitySmartTags,
   deletedIdentityTable,
   isDeletedIdentity,
   lockIdentity,
