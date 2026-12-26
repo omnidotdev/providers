@@ -2,11 +2,47 @@ var __require = typeof require !== "undefined" ? require : (await import("node:m
 // src/deleted-identity/deletedIdentity.ts
 var { createHash } = __require("node:crypto");
 import { eq, sql } from "drizzle-orm";
-import { pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { getTableConfig, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 var deletedIdentityTable = pgTable("deleted_identity", {
   identityHash: text("identity_hash").primaryKey(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }).defaultNow().notNull()
 });
+var deletedIdentityContractMismatches = (table) => {
+  const { name, schema, columns } = getTableConfig(table);
+  const mismatches = [];
+  if (name !== "deleted_identity")
+    mismatches.push(`table is "${name}", not "deleted_identity"`);
+  if (schema !== undefined && schema !== "public")
+    mismatches.push(`table is in schema "${schema}", not the default one`);
+  const byName = new Map(columns.map((column) => [column.name, column]));
+  const identityHash = byName.get("identity_hash");
+  const deletedAt = byName.get("deleted_at");
+  if (!identityHash)
+    mismatches.push('no "identity_hash" column');
+  else {
+    if (identityHash.getSQLType() !== "text")
+      mismatches.push('"identity_hash" is not text');
+    if (!identityHash.primary)
+      mismatches.push('"identity_hash" is not the primary key');
+  }
+  if (!deletedAt)
+    mismatches.push('no "deleted_at" column');
+  else {
+    if (!/^timestamp(\s*\(\d+\))? with time zone$/.test(deletedAt.getSQLType()))
+      mismatches.push('"deleted_at" is not a timestamp with time zone');
+    if (!deletedAt.notNull)
+      mismatches.push('"deleted_at" is nullable');
+    if (!deletedAt.hasDefault)
+      mismatches.push('"deleted_at" has no default');
+  }
+  for (const column of columns) {
+    if (column.name === "identity_hash" || column.name === "deleted_at")
+      continue;
+    if (column.notNull && !column.hasDefault)
+      mismatches.push(`"${column.name}" is required but has no default`);
+  }
+  return mismatches;
+};
 var DELETED_IDENTITY_LOCK_NAMESPACE = 1957406;
 var assertIdentityProviderId = (identityProviderId) => {
   if (!identityProviderId)
@@ -36,6 +72,7 @@ var upsertActiveUser = (db, identityProviderId, upsert) => db.transaction(async 
 });
 export {
   DELETED_IDENTITY_LOCK_NAMESPACE,
+  deletedIdentityContractMismatches,
   deletedIdentityHash,
   deletedIdentityTable,
   isDeletedIdentity,

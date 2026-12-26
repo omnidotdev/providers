@@ -1,4 +1,4 @@
-import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import type { PgDatabase, PgQueryResultHKT, PgTable } from "drizzle-orm/pg-core";
 /**
  * A Drizzle Postgres database or transaction, on any driver (node-postgres,
  * Bun SQL, postgres.js, PGlite) and with any schema
@@ -8,21 +8,26 @@ export type IdentityDb = PgDatabase<PgQueryResultHKT, any, any>;
 export type IdentityTransaction<TDb extends IdentityDb> = Parameters<Parameters<TDb["transaction"]>[0]>[0];
 /**
  * Deleted identity table: one row per deleted Gatekeeper account, keyed by
- * {@link deletedIdentityHash} of its id, never the id itself.
+ * {@link deletedIdentityHash} of its id, never the id itself. The functions
+ * here read and write it by this definition.
  *
- * Export it from the service's Drizzle schema so the service's own
- * `bun db:generate` creates it, and hide it from the generated GraphQL schema.
- * The contract, for a service that declares the table itself:
+ * The contract a service declares in its own Drizzle schema, so its own
+ * `bun db:generate` creates the table (drizzle-kit loads schema files with
+ * `require`, which cannot load this ESM entry, so the schema cannot import it):
  *
- * ```sql
- * create table deleted_identity (
- *   identity_hash text primary key,
- *   deleted_at timestamp with time zone default now() not null
- * );
+ * ```ts
+ * export const deletedIdentityTable = pgTable("deleted_identity", {
+ *   identityHash: text("identity_hash").primaryKey(),
+ *   deletedAt: timestamp("deleted_at", { withTimezone: true })
+ *     .defaultNow()
+ *     .notNull(),
+ * });
  * ```
  *
- * Column names are explicit, so the service's Drizzle `casing` setting does
- * not change them
+ * In the default schema (`public`), hidden from the generated GraphQL schema.
+ * Assert the declaration in a test with
+ * {@link deletedIdentityContractMismatches}. Column names are explicit, so the
+ * service's Drizzle `casing` setting does not change them
  */
 export declare const deletedIdentityTable: import("drizzle-orm/pg-core").PgTableWithColumns<{
     name: "deleted_identity";
@@ -65,6 +70,13 @@ export declare const deletedIdentityTable: import("drizzle-orm/pg-core").PgTable
     };
     dialect: "pg";
 }>;
+/**
+ * How a service's own `deleted_identity` declaration differs from the
+ * contract {@link deletedIdentityTable} documents, as readable lines. Empty
+ * when it matches; assert that in a test, so a drifted declaration fails
+ * there instead of in production
+ */
+export declare const deletedIdentityContractMismatches: (table: PgTable) => string[];
 /**
  * Advisory lock namespace for an account's deletion record: the first key of
  * the two-key form, which never collides with a one-key bigint lock. Shared

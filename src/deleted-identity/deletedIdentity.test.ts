@@ -10,11 +10,12 @@ import { createHash } from "node:crypto";
 
 import { PGlite } from "@electric-sql/pglite";
 import { eq, sql } from "drizzle-orm";
-import { pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { pgSchema, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
   DELETED_IDENTITY_LOCK_NAMESPACE,
+  deletedIdentityContractMismatches,
   deletedIdentityHash,
   deletedIdentityTable,
   isDeletedIdentity,
@@ -98,6 +99,68 @@ describe("deletedIdentityTable", () => {
   it("names its columns explicitly, whatever the service's casing", () => {
     expect(deletedIdentityTable.identityHash.name).toBe("identity_hash");
     expect(deletedIdentityTable.deletedAt.name).toBe("deleted_at");
+  });
+});
+
+describe("deletedIdentityContractMismatches", () => {
+  /** The declaration the contract documents, as a service writes it */
+  const declared = () =>
+    pgTable("deleted_identity", {
+      identityHash: text("identity_hash").primaryKey(),
+      deletedAt: timestamp("deleted_at", { withTimezone: true })
+        .defaultNow()
+        .notNull(),
+    });
+
+  it("accepts the documented declaration and the module's own table", () => {
+    expect(deletedIdentityContractMismatches(declared())).toEqual([]);
+    expect(deletedIdentityContractMismatches(deletedIdentityTable)).toEqual([]);
+  });
+
+  it("accepts a timestamp precision and extra columns that fill themselves", () => {
+    const table = pgTable("deleted_identity", {
+      identityHash: text("identity_hash").primaryKey(),
+      deletedAt: timestamp("deleted_at", { precision: 6, withTimezone: true })
+        .defaultNow()
+        .notNull(),
+      note: text("note"),
+    });
+
+    expect(deletedIdentityContractMismatches(table)).toEqual([]);
+  });
+
+  it("names every way a declaration drifts", () => {
+    const table = pgSchema("app").table("deleted_identities", {
+      identityHash: text().primaryKey(),
+      deletedAt: timestamp("deleted_at"),
+      reason: text("reason").notNull(),
+    });
+
+    expect(deletedIdentityContractMismatches(table)).toEqual([
+      'table is "deleted_identities", not "deleted_identity"',
+      'table is in schema "app", not the default one',
+      'no "identity_hash" column',
+      '"deleted_at" is not a timestamp with time zone',
+      '"deleted_at" is nullable',
+      '"deleted_at" has no default',
+      // Without the explicit name the column is "identityHash", not the key
+      '"identityHash" is required but has no default',
+      '"reason" is required but has no default',
+    ]);
+  });
+
+  it("refuses an identity hash that is not the text primary key", () => {
+    const table = pgTable("deleted_identity", {
+      identityHash: uuid("identity_hash").notNull(),
+      deletedAt: timestamp("deleted_at", { withTimezone: true })
+        .defaultNow()
+        .notNull(),
+    });
+
+    expect(deletedIdentityContractMismatches(table)).toEqual([
+      '"identity_hash" is not text',
+      '"identity_hash" is not the primary key',
+    ]);
   });
 });
 

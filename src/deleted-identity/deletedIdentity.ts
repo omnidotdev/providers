@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto";
 
 import { eq, sql } from "drizzle-orm";
-import { pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { getTableConfig, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
-import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import type {
+  PgDatabase,
+  PgQueryResultHKT,
+  PgTable,
+} from "drizzle-orm/pg-core";
 
 /**
  * A Drizzle Postgres database or transaction, on any driver (node-postgres,
@@ -19,21 +23,26 @@ export type IdentityTransaction<TDb extends IdentityDb> = Parameters<
 
 /**
  * Deleted identity table: one row per deleted Gatekeeper account, keyed by
- * {@link deletedIdentityHash} of its id, never the id itself.
+ * {@link deletedIdentityHash} of its id, never the id itself. The functions
+ * here read and write it by this definition.
  *
- * Export it from the service's Drizzle schema so the service's own
- * `bun db:generate` creates it, and hide it from the generated GraphQL schema.
- * The contract, for a service that declares the table itself:
+ * The contract a service declares in its own Drizzle schema, so its own
+ * `bun db:generate` creates the table (drizzle-kit loads schema files with
+ * `require`, which cannot load this ESM entry, so the schema cannot import it):
  *
- * ```sql
- * create table deleted_identity (
- *   identity_hash text primary key,
- *   deleted_at timestamp with time zone default now() not null
- * );
+ * ```ts
+ * export const deletedIdentityTable = pgTable("deleted_identity", {
+ *   identityHash: text("identity_hash").primaryKey(),
+ *   deletedAt: timestamp("deleted_at", { withTimezone: true })
+ *     .defaultNow()
+ *     .notNull(),
+ * });
  * ```
  *
- * Column names are explicit, so the service's Drizzle `casing` setting does
- * not change them
+ * In the default schema (`public`), hidden from the generated GraphQL schema.
+ * Assert the declaration in a test with
+ * {@link deletedIdentityContractMismatches}. Column names are explicit, so the
+ * service's Drizzle `casing` setting does not change them
  */
 export const deletedIdentityTable = pgTable("deleted_identity", {
   // SHA-256 of the lowercased Gatekeeper id, hex
@@ -42,6 +51,52 @@ export const deletedIdentityTable = pgTable("deleted_identity", {
     .defaultNow()
     .notNull(),
 });
+
+/**
+ * How a service's own `deleted_identity` declaration differs from the
+ * contract {@link deletedIdentityTable} documents, as readable lines. Empty
+ * when it matches; assert that in a test, so a drifted declaration fails
+ * there instead of in production
+ */
+export const deletedIdentityContractMismatches = (table: PgTable): string[] => {
+  const { name, schema, columns } = getTableConfig(table);
+  const mismatches: string[] = [];
+
+  if (name !== "deleted_identity")
+    mismatches.push(`table is "${name}", not "deleted_identity"`);
+  if (schema !== undefined && schema !== "public")
+    mismatches.push(`table is in schema "${schema}", not the default one`);
+
+  const byName = new Map(columns.map((column) => [column.name, column]));
+  const identityHash = byName.get("identity_hash");
+  const deletedAt = byName.get("deleted_at");
+
+  if (!identityHash) mismatches.push('no "identity_hash" column');
+  else {
+    if (identityHash.getSQLType() !== "text")
+      mismatches.push('"identity_hash" is not text');
+    if (!identityHash.primary)
+      mismatches.push('"identity_hash" is not the primary key');
+  }
+
+  if (!deletedAt) mismatches.push('no "deleted_at" column');
+  else {
+    if (!/^timestamp(\s*\(\d+\))? with time zone$/.test(deletedAt.getSQLType()))
+      mismatches.push('"deleted_at" is not a timestamp with time zone');
+    if (!deletedAt.notNull) mismatches.push('"deleted_at" is nullable');
+    if (!deletedAt.hasDefault) mismatches.push('"deleted_at" has no default');
+  }
+
+  for (const column of columns) {
+    if (column.name === "identity_hash" || column.name === "deleted_at")
+      continue;
+    // Recording inserts only the hash, so any other column must fill itself
+    if (column.notNull && !column.hasDefault)
+      mismatches.push(`"${column.name}" is required but has no default`);
+  }
+
+  return mismatches;
+};
 
 /**
  * Advisory lock namespace for an account's deletion record: the first key of
