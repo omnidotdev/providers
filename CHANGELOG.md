@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.45.0
+
+### Minor Changes
+
+- [#238](https://github.com/omnidotdev/providers/pull/238) [`08f82f6`](https://github.com/omnidotdev/providers/commit/08f82f6f5f19d6b1477c5b85103914019e8b656b) Thanks [@coopbri](https://github.com/coopbri)! - Adds an `under_review` outcome to the shared content check messages, a message for how each review ends, and a client that looks up a held image's review and collects it once approved. Products can hold an upload and publish it after approval instead of refusing it.
+
 ## 0.44.0
 
 ### Minor Changes
