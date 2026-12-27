@@ -84616,6 +84616,47 @@ var LEGAL_LINKS = [
   { label: "Sub-processors", href: LEGAL_URLS.subprocessors },
   { label: "Acceptable Use Policy", href: LEGAL_URLS.acceptableUse }
 ];
+// src/moderation/imageReview.ts
+var TIMEOUT_MS = 20000;
+var SETTLED = new Set(["pending", "approved", "refused", "expired"]);
+var ask = (contentHash, config, suffix = "") => (config.fetchImpl ?? fetch)(`${config.url?.replace(/\/+$/, "")}/v1/reviews/${encodeURIComponent(contentHash)}${suffix}`, {
+  headers: { "x-api-key": config.apiKey ?? "" },
+  signal: AbortSignal.timeout(TIMEOUT_MS)
+});
+var imageReviewHash = async (bytes) => {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+var getImageReview = async (contentHash, config) => {
+  if (!config.url || !config.apiKey)
+    return "unknown";
+  try {
+    const res = await ask(contentHash, config);
+    if (res.status === 404)
+      return "missing";
+    if (!res.ok)
+      return "unknown";
+    const { status } = await res.json();
+    return status && SETTLED.has(status) ? status : "unknown";
+  } catch {
+    return "unknown";
+  }
+};
+var getApprovedImage = async (contentHash, config) => {
+  if (!config.url || !config.apiKey)
+    return "unknown";
+  try {
+    const res = await ask(contentHash, config, "/image");
+    if (res.status === 404)
+      return null;
+    if (!res.ok)
+      return "unknown";
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return await imageReviewHash(bytes) === contentHash ? bytes : null;
+  } catch {
+    return "unknown";
+  }
+};
 // src/moderation/moderation.ts
 var DEFAULT_TIMEOUT_MS = 2000;
 var parseFlagged = (payload) => {
@@ -85230,7 +85271,10 @@ export {
   formatCount,
   formatCredits,
   formatMinorAmount,
+  getApprovedImage,
+  getImageReview,
   identityKey,
+  imageReviewHash,
   isInvalidGrant,
   isJwtFormat,
   isPermissionError,

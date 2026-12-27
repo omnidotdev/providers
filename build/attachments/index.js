@@ -464,6 +464,7 @@ var imageSize = (bytes, mediaType) => {
 // src/content-check/contentCheck.ts
 var CONTENT_REFUSED = "content_refused";
 var SCREENING_UNAVAILABLE = "screening_unavailable";
+var CONTENT_UNDER_REVIEW = "under_review";
 var CONTENT_SUPPORT_EMAIL = "support@omni.dev";
 var CONTENT_SUPPORT_MAILTO = `mailto:${CONTENT_SUPPORT_EMAIL}`;
 var REFUSED_SUMMARY = {
@@ -494,6 +495,14 @@ var UNAVAILABLE_NEXT_STEP = {
   text: "Try again in a moment.",
   content: "Try again in a moment."
 };
+var NOUN = {
+  image: "image",
+  "attached-image": "image",
+  video: "video",
+  text: "text",
+  content: "content"
+};
+var REVIEW_NEXT_STEP = "It will be added once it's approved, and we'll let you know.";
 var SUPPORT_LINE_LEAD = "If you think this is a mistake, contact";
 var NOTHING_CHARGED = "Nothing was charged.";
 var contentCheckCopy = (code, options = {}) => {
@@ -508,6 +517,16 @@ var contentCheckCopy = (code, options = {}) => {
       nextStep,
       ...charge && { charge },
       message: [summary, nextStep, charge].filter(Boolean).join(" ")
+    };
+  }
+  if (code === CONTENT_UNDER_REVIEW) {
+    const summary = `Your ${NOUN[kind]} is under review.`;
+    return {
+      code,
+      summary,
+      nextStep: REVIEW_NEXT_STEP,
+      ...charge && { charge },
+      message: [summary, REVIEW_NEXT_STEP, charge].filter(Boolean).join(" ")
     };
   }
   const summary = REFUSED_SUMMARY[kind];
@@ -527,6 +546,7 @@ var contentCheckCopy = (code, options = {}) => {
 var contentCheckMessage = (code, options) => contentCheckCopy(code, options).message;
 var CONTENT_CHECK_STATUS = {
   [CONTENT_REFUSED]: 422,
+  [CONTENT_UNDER_REVIEW]: 422,
   [SCREENING_UNAVAILABLE]: 503
 };
 var contentCheckRefusal = (code, options) => ({
