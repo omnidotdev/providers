@@ -14,8 +14,15 @@ export const CONTENT_REFUSED = "content_refused";
 /** The check couldn't run (an outage or missing config); trying again may work */
 export const SCREENING_UNAVAILABLE = "screening_unavailable";
 
+/**
+ * The content didn't pass the check, so it is held until a person looks at it.
+ * It isn't live, but nothing went wrong: it appears once approved
+ */
+export const CONTENT_UNDER_REVIEW = "under_review";
+
 export type ContentCheckCode =
   | typeof CONTENT_REFUSED
+  | typeof CONTENT_UNDER_REVIEW
   | typeof SCREENING_UNAVAILABLE;
 
 /** Where someone who thinks a refusal is a mistake writes */
@@ -97,13 +104,24 @@ const UNAVAILABLE_NEXT_STEP: Record<ContentKind, string> = {
   content: "Try again in a moment.",
 };
 
+const NOUN: Record<ContentKind, string> = {
+  image: "image",
+  "attached-image": "image",
+  video: "video",
+  text: "text",
+  content: "content",
+};
+
+const REVIEW_NEXT_STEP =
+  "It will be added once it's approved, and we'll let you know.";
+
 const SUPPORT_LINE_LEAD = "If you think this is a mistake, contact";
 
 const NOTHING_CHARGED = "Nothing was charged.";
 
 /**
  * The message for a content check outcome, in parts and as one string
- * @param code - A refusal or an unavailable check.
+ * @param code - A refusal, held content, or an unavailable check.
  * @param options - What was checked, and whether to say nothing was charged.
  */
 export const contentCheckCopy = (
@@ -126,6 +144,18 @@ export const contentCheckCopy = (
     };
   }
 
+  if (code === CONTENT_UNDER_REVIEW) {
+    const summary = `Your ${NOUN[kind]} is under review.`;
+
+    return {
+      code,
+      summary,
+      nextStep: REVIEW_NEXT_STEP,
+      ...(charge && { charge }),
+      message: [summary, REVIEW_NEXT_STEP, charge].filter(Boolean).join(" "),
+    };
+  }
+
   const summary = REFUSED_SUMMARY[kind];
   const nextStep = REFUSED_NEXT_STEP[kind];
   const supportLine = `${SUPPORT_LINE_LEAD} ${CONTENT_SUPPORT_EMAIL}.`;
@@ -144,7 +174,7 @@ export const contentCheckCopy = (
 
 /**
  * The plain-text message for a content check outcome
- * @param code - A refusal or an unavailable check.
+ * @param code - A refusal, held content, or an unavailable check.
  * @param options - What was checked, and whether to say nothing was charged.
  */
 export const contentCheckMessage = (
@@ -152,9 +182,45 @@ export const contentCheckMessage = (
   options?: ContentCheckCopyOptions,
 ): string => contentCheckCopy(code, options).message;
 
-/** HTTP status for each outcome: refused content is 422, an unavailable check 503 */
+/** How a review ended: approved, refused, or never decided in time */
+export type ContentReviewOutcome = "approved" | "refused" | "expired";
+
+export interface ContentReviewOutcomeOptions {
+  /** What was reviewed. Defaults to `content` */
+  kind?: ContentKind;
+  /** Approved, but it could not be added (it was no longer kept, say) */
+  notAdded?: boolean;
+}
+
+/**
+ * The message that tells someone how a review ended, e.g. for a notification.
+ * Every outcome gets one, so nobody is left waiting
+ * @param outcome - How the review ended.
+ * @param options - What was reviewed, and whether it could not be added.
+ */
+export const contentReviewMessage = (
+  outcome: ContentReviewOutcome,
+  { kind = "content", notAdded = false }: ContentReviewOutcomeOptions = {},
+): string => {
+  const noun = NOUN[kind];
+
+  if (outcome === "approved")
+    return notAdded
+      ? `Your ${noun} was approved, but we couldn't add it. Please add it again.`
+      : `Your ${noun} was approved and is now live.`;
+  if (outcome === "refused")
+    return `Your ${noun} was reviewed and can't be used. ${REFUSED_NEXT_STEP[kind === "attached-image" ? "image" : kind]} ${SUPPORT_LINE_LEAD} ${CONTENT_SUPPORT_EMAIL}.`;
+
+  return `We couldn't finish reviewing your ${noun}. Please add it again.`;
+};
+
+/**
+ * HTTP status for each outcome: refused and held content are 422 (neither went
+ * live), an unavailable check 503
+ */
 export const CONTENT_CHECK_STATUS: Record<ContentCheckCode, 422 | 503> = {
   [CONTENT_REFUSED]: 422,
+  [CONTENT_UNDER_REVIEW]: 422,
   [SCREENING_UNAVAILABLE]: 503,
 };
 
@@ -168,7 +234,7 @@ export interface ContentCheckRefusal {
 /**
  * A REST refusal for a content check outcome: status, code, and message,
  * ready for a `{ code, error }` response body
- * @param code - A refusal or an unavailable check.
+ * @param code - A refusal, held content, or an unavailable check.
  * @param options - What was checked, and whether to say nothing was charged.
  */
 export const contentCheckRefusal = (
@@ -183,16 +249,19 @@ export const contentCheckRefusal = (
 
 /**
  * The GraphQL `extensions.code` for an outcome. GraphQL error codes are upper
- * case across the fleet (`CONTENT_REFUSED`, `SCREENING_UNAVAILABLE`)
+ * case across the fleet (`CONTENT_REFUSED`, `UNDER_REVIEW`,
+ * `SCREENING_UNAVAILABLE`)
  */
 export const contentCheckGraphQLCode = (
   code: ContentCheckCode,
-): "CONTENT_REFUSED" | "SCREENING_UNAVAILABLE" =>
-  code === CONTENT_REFUSED ? "CONTENT_REFUSED" : "SCREENING_UNAVAILABLE";
+): Uppercase<ContentCheckCode> =>
+  code.toUpperCase() as Uppercase<ContentCheckCode>;
 
 /** Whether a value is one of the shared codes, exactly */
 export const isContentCheckCode = (value: unknown): value is ContentCheckCode =>
-  value === CONTENT_REFUSED || value === SCREENING_UNAVAILABLE;
+  value === CONTENT_REFUSED ||
+  value === CONTENT_UNDER_REVIEW ||
+  value === SCREENING_UNAVAILABLE;
 
 /**
  * Codes products sent before the shared set, read as the shared ones so a

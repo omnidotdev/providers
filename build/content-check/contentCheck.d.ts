@@ -11,7 +11,12 @@
 export declare const CONTENT_REFUSED = "content_refused";
 /** The check couldn't run (an outage or missing config); trying again may work */
 export declare const SCREENING_UNAVAILABLE = "screening_unavailable";
-export type ContentCheckCode = typeof CONTENT_REFUSED | typeof SCREENING_UNAVAILABLE;
+/**
+ * The content didn't pass the check, so it is held until a person looks at it.
+ * It isn't live, but nothing went wrong: it appears once approved
+ */
+export declare const CONTENT_UNDER_REVIEW = "under_review";
+export type ContentCheckCode = typeof CONTENT_REFUSED | typeof CONTENT_UNDER_REVIEW | typeof SCREENING_UNAVAILABLE;
 /** Where someone who thinks a refusal is a mistake writes */
 export declare const CONTENT_SUPPORT_EMAIL = "support@omni.dev";
 /** {@link CONTENT_SUPPORT_EMAIL} as a link target */
@@ -50,17 +55,35 @@ export interface ContentCheckCopy {
 }
 /**
  * The message for a content check outcome, in parts and as one string
- * @param code - A refusal or an unavailable check.
+ * @param code - A refusal, held content, or an unavailable check.
  * @param options - What was checked, and whether to say nothing was charged.
  */
 export declare const contentCheckCopy: (code: ContentCheckCode, options?: ContentCheckCopyOptions) => ContentCheckCopy;
 /**
  * The plain-text message for a content check outcome
- * @param code - A refusal or an unavailable check.
+ * @param code - A refusal, held content, or an unavailable check.
  * @param options - What was checked, and whether to say nothing was charged.
  */
 export declare const contentCheckMessage: (code: ContentCheckCode, options?: ContentCheckCopyOptions) => string;
-/** HTTP status for each outcome: refused content is 422, an unavailable check 503 */
+/** How a review ended: approved, refused, or never decided in time */
+export type ContentReviewOutcome = "approved" | "refused" | "expired";
+export interface ContentReviewOutcomeOptions {
+    /** What was reviewed. Defaults to `content` */
+    kind?: ContentKind;
+    /** Approved, but it could not be added (it was no longer kept, say) */
+    notAdded?: boolean;
+}
+/**
+ * The message that tells someone how a review ended, e.g. for a notification.
+ * Every outcome gets one, so nobody is left waiting
+ * @param outcome - How the review ended.
+ * @param options - What was reviewed, and whether it could not be added.
+ */
+export declare const contentReviewMessage: (outcome: ContentReviewOutcome, { kind, notAdded }?: ContentReviewOutcomeOptions) => string;
+/**
+ * HTTP status for each outcome: refused and held content are 422 (neither went
+ * live), an unavailable check 503
+ */
 export declare const CONTENT_CHECK_STATUS: Record<ContentCheckCode, 422 | 503>;
 export interface ContentCheckRefusal {
     ok: false;
@@ -71,15 +94,16 @@ export interface ContentCheckRefusal {
 /**
  * A REST refusal for a content check outcome: status, code, and message,
  * ready for a `{ code, error }` response body
- * @param code - A refusal or an unavailable check.
+ * @param code - A refusal, held content, or an unavailable check.
  * @param options - What was checked, and whether to say nothing was charged.
  */
 export declare const contentCheckRefusal: (code: ContentCheckCode, options?: ContentCheckCopyOptions) => ContentCheckRefusal;
 /**
  * The GraphQL `extensions.code` for an outcome. GraphQL error codes are upper
- * case across the fleet (`CONTENT_REFUSED`, `SCREENING_UNAVAILABLE`)
+ * case across the fleet (`CONTENT_REFUSED`, `UNDER_REVIEW`,
+ * `SCREENING_UNAVAILABLE`)
  */
-export declare const contentCheckGraphQLCode: (code: ContentCheckCode) => "CONTENT_REFUSED" | "SCREENING_UNAVAILABLE";
+export declare const contentCheckGraphQLCode: (code: ContentCheckCode) => Uppercase<ContentCheckCode>;
 /** Whether a value is one of the shared codes, exactly */
 export declare const isContentCheckCode: (value: unknown) => value is ContentCheckCode;
 /**

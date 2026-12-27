@@ -113,7 +113,12 @@ export {
   LEGAL_URLS,
 } from "./legal";
 // Moderation
-export { createModerator } from "./moderation";
+export {
+  createModerator,
+  getApprovedImage,
+  getImageReview,
+  imageReviewHash,
+} from "./moderation";
 // Notifications
 export {
   NoopNotificationProvider,
@@ -278,6 +283,8 @@ export type {
   UnleashFlagProviderConfig,
 } from "./flags";
 export type {
+  ImageReviewConfig,
+  ImageReviewStatus,
   ModerationResult,
   Moderator,
   ModeratorConfig,

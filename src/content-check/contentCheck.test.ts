@@ -3,12 +3,14 @@ import { describe, expect, it } from "bun:test";
 import {
   CONTENT_REFUSED,
   CONTENT_SUPPORT_EMAIL,
+  CONTENT_UNDER_REVIEW,
   SCREENING_UNAVAILABLE,
   contentCheckCodeOf,
   contentCheckCopy,
   contentCheckGraphQLCode,
   contentCheckMessage,
   contentCheckRefusal,
+  contentReviewMessage,
   isContentCheckCode,
   toContentCheckCode,
 } from "./index";
@@ -187,5 +189,46 @@ describe("reading a content check code", () => {
     expect(contentCheckCodeOf(new Error("plain"))).toBeNull();
     expect(contentCheckCodeOf(null)).toBeNull();
     expect(contentCheckCodeOf("content_refused")).toBe("content_refused");
+  });
+});
+
+describe("content under review", () => {
+  it("says it is waiting, not refused, and that word will come", () => {
+    const copy = contentCheckCopy(CONTENT_UNDER_REVIEW, { kind: "image" });
+
+    expect(copy.message).toBe(
+      "Your image is under review. It will be added once it's approved, and we'll let you know.",
+    );
+    expect(copy.supportEmail).toBeUndefined();
+  });
+
+  it("is a shared code everywhere: REST, GraphQL and readers", () => {
+    expect(
+      contentCheckRefusal(CONTENT_UNDER_REVIEW, { kind: "image" }),
+    ).toMatchObject({ status: 422, code: "under_review" });
+    expect(contentCheckGraphQLCode(CONTENT_UNDER_REVIEW)).toBe("UNDER_REVIEW");
+    expect(
+      contentCheckCodeOf({
+        response: { errors: [{ extensions: { code: "UNDER_REVIEW" } }] },
+      }),
+    ).toBe(CONTENT_UNDER_REVIEW);
+  });
+
+  it("tells the person how every review ended, without leaking the check", () => {
+    for (const kind of KINDS) {
+      const messages = [
+        contentReviewMessage("approved", { kind }),
+        contentReviewMessage("approved", { kind, notAdded: true }),
+        contentReviewMessage("refused", { kind }),
+        contentReviewMessage("expired", { kind }),
+      ];
+
+      expect(new Set(messages).size).toBe(4);
+      for (const message of messages)
+        for (const leak of LEAKS) expect(message).not.toMatch(leak);
+    }
+    expect(contentReviewMessage("refused", { kind: "image" })).toBe(
+      "Your image was reviewed and can't be used. Try a different image. If you think this is a mistake, contact support@omni.dev.",
+    );
   });
 });

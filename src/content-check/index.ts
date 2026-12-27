@@ -8,12 +8,14 @@ export {
   CONTENT_REFUSED,
   CONTENT_SUPPORT_EMAIL,
   CONTENT_SUPPORT_MAILTO,
+  CONTENT_UNDER_REVIEW,
   SCREENING_UNAVAILABLE,
   contentCheckCodeOf,
   contentCheckCopy,
   contentCheckGraphQLCode,
   contentCheckMessage,
   contentCheckRefusal,
+  contentReviewMessage,
   isContentCheckCode,
   toContentCheckCode,
 } from "./contentCheck";
@@ -24,4 +26,6 @@ export type {
   ContentCheckCopyOptions,
   ContentCheckRefusal,
   ContentKind,
+  ContentReviewOutcome,
+  ContentReviewOutcomeOptions,
 } from "./contentCheck";
