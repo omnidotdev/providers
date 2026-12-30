@@ -119,15 +119,103 @@ var hubInvoicesUrl = (accountBaseUrl, { workspace, loginHint } = {}) => hubBilli
   tab: "invoices",
   login_hint: loginHint ?? undefined
 });
+// src/react/EmailSuggestion.tsx
+import { useEffect, useState } from "react";
+
+// src/email/suggestEmail.ts
+var MISTYPED_COM = new Set([
+  "cim",
+  "cin",
+  "cmo",
+  "comm",
+  "coml",
+  "con",
+  "conm",
+  "cpm",
+  "ocm",
+  "vom",
+  "xom"
+]);
+var MISTYPED_PROVIDER_COM = new Set(["cm", "co", "om"]);
+var PROVIDERS = [
+  "gmail",
+  "yahoo",
+  "hotmail",
+  "outlook",
+  "icloud",
+  "protonmail"
+];
+var REAL_LOOKALIKES = new Set(["cloud", "email", "mail", "ymail"]);
+var isOneSlipAway = (typed, meant) => {
+  if (typed === meant || Math.abs(typed.length - meant.length) > 1) {
+    return false;
+  }
+  let i = 0;
+  while (i < typed.length && typed[i] === meant[i])
+    i++;
+  const typedRest = typed.slice(i);
+  const meantRest = meant.slice(i);
+  return typedRest.slice(1) === meantRest.slice(1) || typedRest.slice(1) === meantRest || typedRest === meantRest.slice(1) || typedRest.length > 1 && typedRest[0] === meantRest[1] && typedRest[1] === meantRest[0] && typedRest.slice(2) === meantRest.slice(2);
+};
+function suggestEmail(email) {
+  const match = /^([^\s@]+)@([^\s@.]+)\.([^\s@]+)$/.exec(email.trim());
+  if (!match)
+    return null;
+  const [, local, rawName, rawEnding] = match;
+  if (!local || !rawName || !rawEnding)
+    return null;
+  const name = rawName.toLowerCase();
+  const ending = rawEnding.toLowerCase();
+  const provider = PROVIDERS.includes(name) ? name : REAL_LOOKALIKES.has(name) ? undefined : PROVIDERS.find((known) => isOneSlipAway(name, known));
+  const endingIsSlip = MISTYPED_COM.has(ending) || provider !== undefined && MISTYPED_PROVIDER_COM.has(ending);
+  if (ending !== "com" && !endingIsSlip)
+    return null;
+  const domain = `${provider ?? name}.com`;
+  return domain === `${name}.${ending}` ? null : `${local}@${domain}`;
+}
+
+// src/react/EmailSuggestion.tsx
+import { jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
+var SETTLE_MS = 600;
+var EmailSuggestion = ({
+  email,
+  onUse,
+  className,
+  buttonClassName
+}) => {
+  const [settled, setSettled] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(email), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [email]);
+  const suggestion = settled === email ? suggestEmail(email) : null;
+  if (!suggestion)
+    return null;
+  return /* @__PURE__ */ jsxs2("p", {
+    role: "status",
+    className,
+    children: [
+      "Did you mean",
+      " ",
+      /* @__PURE__ */ jsx2("button", {
+        type: "button",
+        className: buttonClassName,
+        onClick: () => onUse(suggestion),
+        children: suggestion
+      }),
+      "?"
+    ]
+  });
+};
 // src/react/EventsProvider.tsx
 import { createContext, use } from "react";
-import { jsx as jsx2 } from "react/jsx-runtime";
+import { jsx as jsx3 } from "react/jsx-runtime";
 var EventsContext = createContext(null);
 var EventsProvider = ({
   children,
   provider
 }) => {
-  return /* @__PURE__ */ jsx2(EventsContext, {
+  return /* @__PURE__ */ jsx3(EventsContext, {
     value: provider,
     children
   });
@@ -136,7 +224,7 @@ var useEvents = () => {
   return use(EventsContext);
 };
 // src/react/ManageTeamLink.tsx
-import { jsx as jsx3 } from "react/jsx-runtime";
+import { jsx as jsx4 } from "react/jsx-runtime";
 var gatekeeperOrgManageUrl = (accountBaseUrl, orgSlug) => `${accountBaseUrl.replace(/\/+$/, "")}/@${orgSlug}`;
 var ManageTeamLink = ({
   accountBaseUrl,
@@ -146,7 +234,7 @@ var ManageTeamLink = ({
 }) => {
   if (!accountBaseUrl || !orgSlug)
     return null;
-  return /* @__PURE__ */ jsx3("a", {
+  return /* @__PURE__ */ jsx4("a", {
     href: gatekeeperOrgManageUrl(accountBaseUrl, orgSlug),
     target: "_blank",
     rel: "noopener noreferrer",
@@ -174,7 +262,7 @@ var validateReturnSearch = (search) => {
   return redirect ? { redirect } : {};
 };
 // src/react/SessionRecoveryNotice.tsx
-import { jsx as jsx4, jsxs as jsxs2 } from "react/jsx-runtime";
+import { jsx as jsx5, jsxs as jsxs3 } from "react/jsx-runtime";
 var SessionRecoveryNotice = ({
   recovery,
   onSignIn,
@@ -186,29 +274,29 @@ var SessionRecoveryNotice = ({
   if (recovery === "idle")
     return null;
   if (recovery === "restoring") {
-    return /* @__PURE__ */ jsx4("div", {
+    return /* @__PURE__ */ jsx5("div", {
       className,
       role: "status",
       "data-session-recovery": recovery,
-      children: /* @__PURE__ */ jsx4("p", {
+      children: /* @__PURE__ */ jsx5("p", {
         className: textClassName,
         children: "Signing you back in..."
       })
     });
   }
-  return /* @__PURE__ */ jsxs2("div", {
+  return /* @__PURE__ */ jsxs3("div", {
     className,
     "data-session-recovery": recovery,
     children: [
-      /* @__PURE__ */ jsx4("h2", {
+      /* @__PURE__ */ jsx5("h2", {
         className: titleClassName,
         children: "Your session ended"
       }),
-      /* @__PURE__ */ jsx4("p", {
+      /* @__PURE__ */ jsx5("p", {
         className: textClassName,
         children: "Sign in again to pick up where you left off."
       }),
-      /* @__PURE__ */ jsx4("button", {
+      /* @__PURE__ */ jsx5("button", {
         type: "button",
         className: buttonClassName,
         onClick: () => void onSignIn(),
@@ -409,7 +497,7 @@ var startSignInOnce = async (start, { onWaitExpired } = {}, env = browserEnv()) 
   return "following";
 };
 // src/react/useCreateWorkspace.ts
-import { useCallback, useState } from "react";
+import { useCallback, useState as useState2 } from "react";
 
 // src/auth/gatekeeperOrg.ts
 var slugify = (name) => name.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50);
@@ -442,8 +530,8 @@ var useCreateWorkspace = ({
   createWorkspace,
   refreshSession
 }) => {
-  const [status, setStatus] = useState("idle");
-  const [error, setError] = useState(null);
+  const [status, setStatus] = useState2("idle");
+  const [error, setError] = useState2(null);
   const create = useCallback(async ({ name, slug }) => {
     setStatus("creating");
     setError(null);
@@ -477,7 +565,7 @@ var useCreateWorkspace = ({
   };
 };
 // src/react/useIdentitySync.ts
-import { useCallback as useCallback2, useEffect, useRef, useState as useState2 } from "react";
+import { useCallback as useCallback2, useEffect as useEffect2, useRef, useState as useState3 } from "react";
 
 // src/auth/sessionStatus.ts
 var needsSignIn = (status) => status === "degraded" || status === "ended";
@@ -519,8 +607,8 @@ function useIdentitySync({
   recheck,
   intervalMs = 5 * 60 * 1000
 }) {
-  const [recovery, setRecovery] = useState2(() => subject && needsSignIn(authStatus) ? "restoring" : "idle");
-  const [hasRechecked, setHasRechecked] = useState2(false);
+  const [recovery, setRecovery] = useState3(() => subject && needsSignIn(authStatus) ? "restoring" : "idle");
+  const [hasRechecked, setHasRechecked] = useState3(false);
   const latest = useRef({
     onSignedOut,
     onSwitched,
@@ -573,7 +661,7 @@ function useIdentitySync({
       isActing.current = false;
     }
   }, [follow]);
-  useEffect(() => {
+  useEffect2(() => {
     if (!subject)
       return;
     return subscribeSessionActions((message) => {
@@ -592,7 +680,7 @@ function useIdentitySync({
       }
     });
   }, [subject]);
-  useEffect(() => {
+  useEffect2(() => {
     if (!subject || needsSignIn(authStatus))
       return;
     completeSessionAction("ended");
@@ -600,7 +688,7 @@ function useIdentitySync({
     if (!isActing.current)
       setRecovery("idle");
   }, [subject, authStatus]);
-  useEffect(() => {
+  useEffect2(() => {
     if (!subject || !needsSignIn(authStatus))
       return;
     setRecovery((current) => current === "idle" ? "restoring" : current);
@@ -619,7 +707,7 @@ function useIdentitySync({
     }
     act("ended");
   }, [subject, authStatus, hasRechecked, act]);
-  useEffect(() => {
+  useEffect2(() => {
     if (!authBaseUrl || !subject || needsSignIn(authStatus))
       return;
     let lastCheck = 0;
@@ -657,12 +745,12 @@ function useIdentitySync({
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [authBaseUrl, subject, authStatus, idpSessionHash, intervalMs, act]);
-  useEffect(() => () => clearTimeout(waitTimer.current), []);
+  useEffect2(() => () => clearTimeout(waitTimer.current), []);
   const signInAgain = useCallback2(() => act("ended", { force: true }), [act]);
   return { recovery, signInAgain };
 }
 // src/react/useRememberedAccounts.ts
-import { useEffect as useEffect2, useState as useState3 } from "react";
+import { useEffect as useEffect3, useState as useState4 } from "react";
 var isRememberedAccount = (value) => {
   const account = value;
   return typeof account?.handle === "string" && account.handle.length > 0;
@@ -694,8 +782,8 @@ function useRememberedAccounts({
   authBaseUrl,
   enabled = true
 }) {
-  const [accounts, setAccounts] = useState3([]);
-  useEffect2(() => {
+  const [accounts, setAccounts] = useState4([]);
+  useEffect3(() => {
     if (!authBaseUrl || !enabled) {
       setAccounts([]);
       return;
@@ -723,10 +811,10 @@ function useRememberedAccounts({
   return accounts;
 }
 // src/react/useSessionRefresh.ts
-import { useEffect as useEffect3, useRef as useRef2 } from "react";
+import { useEffect as useEffect4, useRef as useRef2 } from "react";
 function useSessionRefresh(refreshFn, intervalMs = 4 * 60 * 1000) {
   const lastRefresh = useRef2(Date.now());
-  useEffect3(() => {
+  useEffect4(() => {
     const refresh = () => {
       lastRefresh.current = Date.now();
       refreshFn();
@@ -748,8 +836,8 @@ function useSessionRefresh(refreshFn, intervalMs = 4 * 60 * 1000) {
   }, [refreshFn, intervalMs]);
 }
 // src/react/WorkspaceProvider.tsx
-import { createContext as createContext2, use as use2, useMemo, useState as useState4 } from "react";
-import { jsx as jsx5 } from "react/jsx-runtime";
+import { createContext as createContext2, use as use2, useMemo, useState as useState5 } from "react";
+import { jsx as jsx6 } from "react/jsx-runtime";
 var WorkspaceContext = createContext2(null);
 function getDefaultWorkspace(workspaces) {
   const personalWorkspace = workspaces.find((w) => w.type === "personal");
@@ -763,7 +851,7 @@ var WorkspaceProvider = ({
 }) => {
   const isDegradedMode = workspaces.length === 0;
   const defaultWorkspace = useMemo(() => getDefaultWorkspace(workspaces), [workspaces]);
-  const [currentWorkspace, setCurrentWorkspaceState] = useState4(defaultWorkspace);
+  const [currentWorkspace, setCurrentWorkspaceState] = useState5(defaultWorkspace);
   const setCurrentWorkspace = (workspaceId) => {
     const workspace = workspaces.find((w) => w.id === workspaceId);
     if (workspace)
@@ -773,7 +861,7 @@ var WorkspaceProvider = ({
     return workspaces.find((w) => w.id === workspaceId);
   };
   const hasMultipleWorkspaces = workspaces.length > 1;
-  return /* @__PURE__ */ jsx5(WorkspaceContext, {
+  return /* @__PURE__ */ jsx6(WorkspaceContext, {
     value: {
       workspaces,
       currentWorkspace,
@@ -790,6 +878,7 @@ var useWorkspace = () => {
 };
 export {
   AccountCreditNotice,
+  EmailSuggestion,
   EventsProvider,
   ManageTeamLink,
   WorkspaceProvider as OrganizationProvider,
