@@ -88,6 +88,10 @@
       "import": "./build/ecosystem/index.js",
       "types": "./build/ecosystem/index.d.ts"
     },
+    "./email": {
+      "import": "./build/email/index.js",
+      "types": "./build/email/index.d.ts"
+    },
     "./events": {
       "import": "./build/events/index.js",
       "types": "./build/events/index.d.ts"

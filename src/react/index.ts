@@ -17,6 +17,10 @@ export {
   hubPrivacyUrl,
   workspacesUrl,
 } from "./accountUrl";
+export {
+  EmailSuggestion,
+  type EmailSuggestionProps,
+} from "./EmailSuggestion";
 export { EventsProvider, useEvents } from "./EventsProvider";
 export {
   ManageTeamLink,
