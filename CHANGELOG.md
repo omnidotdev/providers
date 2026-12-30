@@ -1,5 +1,11 @@
 # @omnidotdev/providers
 
+## 0.46.0
+
+### Minor Changes
+
+- [#240](https://github.com/omnidotdev/providers/pull/240) [`f7a68f9`](https://github.com/omnidotdev/providers/commit/f7a68f97282ad2075044312c687df99d7485f63e) Thanks [@coopbri](https://github.com/coopbri)! - Add `EmailSuggestion`, a "Did you mean name@gmail.com?" line for email fields that spots common typos and fixes them in one tap. The check behind it, `suggestEmail`, is also available on its own from `@omnidotdev/providers/email`
+
 ## 0.45.0
 
 ### Minor Changes
